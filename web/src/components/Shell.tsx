@@ -6,11 +6,12 @@ import { Asleep, Book, UserMultiple, Close, ConnectionSignal, Dashboard, Light, 
 import type { Link } from '../hooks';
 import type { Account, ClientOverview, Role } from '../types';
 
-export type Page = 'overview' | 'book' | 'flow' | 'analysis' | 'legs' | 'clients' | 'incidents' | 'accounts' | 'risk';
+export type Page = 'overview' | 'book' | 'flow' | 'orders' | 'analysis' | 'legs' | 'clients' | 'incidents' | 'accounts' | 'risk';
 
 export const ITEMS: { id: Page; label: string; adminOnly?: boolean }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'book', label: 'Account books' },
+  { id: 'orders', label: 'Order book' },
   { id: 'flow', label: 'Order flow' },
   { id: 'analysis', label: 'Analysis' },
   { id: 'legs', label: 'All open legs' },
@@ -166,7 +167,7 @@ export function Command(p: CommandProps) {
   );
 }
 
-const PAGE_ICONS = { overview: Dashboard, book: Book, flow: Table, analysis: Dashboard, clients: UserMultiple, legs: Table, incidents: WarningAlt, accounts: ConnectionSignal, risk: Settings };
+const PAGE_ICONS = { overview: Dashboard, book: Book, orders: Book, flow: Table, analysis: Dashboard, clients: UserMultiple, legs: Table, incidents: WarningAlt, accounts: ConnectionSignal, risk: Settings };
 const SIDEBAR_ID = 'desk-sidebar';
 
 interface NavigationProps {

@@ -9,6 +9,8 @@ import { Accounts } from './pages/Accounts';
 import { Incidents } from './pages/Incidents';
 import { Book } from './pages/Book';
 import { Flow } from './pages/Flow';
+import { TerminalBar } from './components/TerminalBar';
+import { OrderBook } from './pages/OrderBook';
 import { Analysis } from './pages/Analysis';
 import { Clients } from './pages/Clients';
 import { Legs } from './pages/Legs';
@@ -17,9 +19,10 @@ import { Overview } from './pages/Overview';
 import { Risk } from './pages/Risk';
 import type { Leg, Session } from './types';
 
-const PAGES: Page[] = ['overview', 'book', 'flow', 'analysis', 'legs', 'clients', 'incidents', 'accounts', 'risk'];
+const PAGES: Page[] = ['overview', 'book', 'flow', 'orders', 'analysis', 'legs', 'clients', 'incidents', 'accounts', 'risk'];
 const MOBILE_NAV = '(max-width: 760px)';
-const SIDEBAR_PREF = 'slg.sidebar';
+// The terminal layout keeps the side menu closed on desktop; it is still there from the toolbar button.
+const SIDEBAR_PREF = 'slg.sidebar2';
 
 function pageFromHash(): Page {
   const h = location.hash.replace('#', '').split('/')[0] as Page;
@@ -58,7 +61,7 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() => {
     try {
-      return localStorage.getItem(SIDEBAR_PREF) !== 'closed';
+      return localStorage.getItem(SIDEBAR_PREF) === 'open';
     } catch {
       return true;
     }
@@ -106,6 +109,27 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
   useEffect(() => {
     scrollArea.current?.scrollTo({ top: 0, left: 0 });
   }, [current]);
+
+  // Every screen opened since sign-in stays as a window tab until it is closed.
+  const [windows, setWindows] = useState<Page[]>(() => [pageFromHash()]);
+  useEffect(() => {
+    setWindows((w) => (w.includes(current) ? w : [...w, current]));
+  }, [current]);
+  const closeWindow = useCallback(
+    (p: Page) => {
+      setWindows((w) => {
+        const next = w.filter((x) => x !== p);
+        if (p === current && next.length) {
+          const i = w.indexOf(p);
+          const to = next[Math.min(i, next.length - 1)];
+          location.hash = to;
+          setPage(to);
+        }
+        return next.length ? next : w;
+      });
+    },
+    [current],
+  );
 
   const go = useCallback((p: Page) => {
     location.hash = p;
@@ -196,6 +220,7 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
             setSelected(null);
           }}
         />
+        {!mobile && <TerminalBar current={current} windows={windows.filter((w) => admin || !['accounts', 'risk', 'clients'].includes(w))} admin={admin} openIncidents={open.length} onGo={go} onClose={closeWindow} />}
         <div className="main" ref={scrollArea}>
           <main className="content">
             {link === 'down' && (
@@ -221,6 +246,11 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
               <>
                 <PageHead title="Account books" />
                 <Book view={state} now={now} look={look} token={session.token} onAuthLost={onLogout} onOpen={openLeg} selected={selected} onAck={onAck} ackBusy={ackBusy} />
+              </>
+            ) : current === 'orders' ? (
+              <>
+                <PageHead title="Order book" />
+                <OrderBook view={state} token={session.token} onAuthLost={onLogout} />
               </>
             ) : current === 'flow' ? (
               <>
