@@ -129,3 +129,27 @@ export async function setAccountToken(token: string, id: string, body: { access_
 export async function removeAccount(token: string, id: string): Promise<void> {
   await check(await fetch(`/api/admin/accounts/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeaders(token) }));
 }
+
+// ---------- Client details (admin) ----------
+export async function updateClient(token: string, id: string, body: { name: string; group: string }): Promise<void> {
+  await check(await fetch(`/api/admin/clients/${encodeURIComponent(id)}`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(body) }));
+}
+
+export async function updateAccountLabel(token: string, id: string, label: string): Promise<void> {
+  await check(await fetch(`/api/admin/accounts/${encodeURIComponent(id)}/label`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify({ label }) }));
+}
+
+// ---------- Stored keys for one broker account (admin only) ----------
+export interface Credentials {
+  broker: string;
+  api_key: string;
+  api_secret: string | null;
+  access_token: string;
+  extra: Record<string, string>;
+}
+
+export const fetchCredentials = (token: string, id: string, signal?: AbortSignal) => getJson<Credentials>(token, `/api/admin/accounts/${encodeURIComponent(id)}/credentials`, signal);
+
+export async function saveCredentials(token: string, id: string, body: { api_key?: string; api_secret?: string; extra?: Record<string, string> }): Promise<void> {
+  await check(await fetch(`/api/admin/accounts/${encodeURIComponent(id)}/credentials`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(body) }));
+}

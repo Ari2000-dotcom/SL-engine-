@@ -1,6 +1,7 @@
 export {
   Add,
   Apps as Dashboard,
+  UserMultiple,
   ArrowDownRight as SideSell,
   ArrowUpRight as SideBuy,
   Asleep,

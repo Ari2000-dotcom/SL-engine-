@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Layers, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Tile } from './Analysis';
 import { fetchLegs } from '../api';
 import { PageHead } from '../components/cards';
 import SegmentedControl from '../components/arc/segmented-control/segmented-control';
@@ -87,6 +89,13 @@ export function Legs({ view, look, token, onAuthLost, onOpen, selected }: Props)
   return (
     <>
       <PageHead title="All open legs" count={`${tot.total} legs`} />
+
+      <div className="an-tiles">
+        <Tile icon={<Layers size={18} />} tone="blue" label="Open legs" value={tot.total} hint={tot.grey ? `${tot.grey} awaiting verification` : 'All verified'} />
+        <Tile icon={<ShieldAlert size={18} />} tone="red" label="No stop-loss" value={tot.red} hint="Missing or invalid" />
+        <Tile icon={<AlertTriangle size={18} />} tone="amber" label="Partial or too far" value={tot.amber} hint="Coverage or trigger issues" />
+        <Tile icon={<ShieldCheck size={18} />} tone="green" label="Protected" value={tot.green} hint={tot.total ? `${Math.round((tot.green / tot.total) * 100)}% of open legs` : 'No open legs'} />
+      </div>
 
       <div className="filters">
         <div className="search">

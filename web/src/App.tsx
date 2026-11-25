@@ -8,13 +8,16 @@ import { useAlerts, useLive, useNow } from './hooks';
 import { Accounts } from './pages/Accounts';
 import { Incidents } from './pages/Incidents';
 import { Book } from './pages/Book';
+import { Flow } from './pages/Flow';
+import { Analysis } from './pages/Analysis';
+import { Clients } from './pages/Clients';
 import { Legs } from './pages/Legs';
 import { Login } from './pages/Login';
 import { Overview } from './pages/Overview';
 import { Risk } from './pages/Risk';
 import type { Leg, Session } from './types';
 
-const PAGES: Page[] = ['overview', 'book', 'legs', 'incidents', 'accounts', 'risk'];
+const PAGES: Page[] = ['overview', 'book', 'flow', 'analysis', 'legs', 'clients', 'incidents', 'accounts', 'risk'];
 const MOBILE_NAV = '(max-width: 760px)';
 const SIDEBAR_PREF = 'slg.sidebar';
 
@@ -28,7 +31,7 @@ function useTheme() {
   const [dark, setDark] = useState(() => {
     try {
       const saved = localStorage.getItem('slg.theme');
-      if (saved) return saved === 'dark';
+      if (saved === 'dark' || saved === 'light') return saved === 'dark';
     } catch {
       /* storage blocked */
     }
@@ -99,7 +102,7 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
   }, []);
 
   const admin = session.user.role === 'ADMIN';
-  const current: Page = !admin && (page === 'accounts' || page === 'risk') ? 'overview' : page;
+  const current: Page = !admin && (page === 'accounts' || page === 'risk' || page === 'clients') ? 'overview' : page;
   useEffect(() => {
     scrollArea.current?.scrollTo({ top: 0, left: 0 });
   }, [current]);
@@ -218,6 +221,21 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
               <>
                 <PageHead title="Account books" />
                 <Book view={state} now={now} look={look} token={session.token} onAuthLost={onLogout} onOpen={openLeg} selected={selected} onAck={onAck} ackBusy={ackBusy} />
+              </>
+            ) : current === 'flow' ? (
+              <>
+                <PageHead title="Order flow" />
+                <Flow view={state} now={now} token={session.token} onAuthLost={onLogout} onOpen={openLeg} />
+              </>
+            ) : current === 'analysis' ? (
+              <>
+                <PageHead title="Analysis" />
+                <Analysis view={state} now={now} token={session.token} onAuthLost={onLogout} onNav={go} />
+              </>
+            ) : current === 'clients' ? (
+              <>
+                <PageHead title="Accounts" />
+                <Clients view={state} now={now} token={session.token} onAuthLost={onLogout} onNav={go} />
               </>
             ) : current === 'legs' ? (
               <Legs view={state} look={look} token={session.token} onAuthLost={onLogout} onOpen={openLeg} selected={selected} />

@@ -1,3 +1,5 @@
+import { AlertTriangle, Layers, ListOrdered, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react';
+import { Tile } from './Analysis';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { fetchBook } from '../api';
 import SegmentedControl from '../components/arc/segmented-control/segmented-control';
@@ -439,20 +441,12 @@ export function Book({ view, now, look, token, onAuthLost, onOpen, selected, onA
                 <div><dt>Polls today</dt><dd>{fmtInt(acct.polls)}</dd></div>
               </dl>
             </header>
-            <dl className="stats">
-              <div><dt>Open positions</dt><dd>{fresh ? legs.length : '—'}</dd></div>
-              <div className={bad > 0 ? 'is-bad' : undefined}>
-                <dt>Stops to review</dt>
-                <dd>{fresh ? bad : '—'}{waiting > 0 && <small>{waiting} unverified</small>}</dd>
-              </div>
-              <div><dt>Open orders</dt><dd>{fresh ? openOrders.length : '—'}</dd></div>
-              <div><dt>Executed trades</dt><dd>{fresh ? trades.length : '—'}</dd></div>
-              <div className={pnlTotal > 0 ? 'is-up' : pnlTotal < 0 ? 'is-bad' : undefined}>
-                <dt>Open P&amp;L</dt>
-                <dd>{fresh ? (pnlTotal === 0 ? fmtRupee(0) : fmtSigned(pnlTotal)) : '—'}</dd>
-              </div>
-              <div><dt>Exposure</dt><dd>{fresh ? fmtRupee(exposure) : '—'}</dd></div>
-            </dl>
+            <div className="an-tiles an-tiles--compact">
+              <Tile icon={<Layers size={16} />} tone="blue" label="Open positions" value={fresh ? legs.length : '—'} />
+              <Tile icon={bad > 0 ? <AlertTriangle size={16} /> : <ShieldCheck size={16} />} tone={bad > 0 ? 'red' : 'green'} label="Stops to review" value={fresh ? bad : '—'} hint={waiting > 0 ? `${waiting} unverified` : undefined} />
+              <Tile icon={<ListOrdered size={16} />} tone="amber" label="Open orders" value={fresh ? openOrders.length : '—'} hint={fresh ? `${trades.length} executed trades` : undefined} />
+              <Tile icon={pnlTotal >= 0 ? <TrendingUp size={16} /> : <TrendingDown size={16} />} tone={pnlTotal >= 0 ? 'green' : 'red'} label="Open P&L" value={fresh ? (pnlTotal === 0 ? fmtRupee(0) : fmtSigned(pnlTotal)) : '—'} hint={fresh ? `Exposure ${fmtRupee(exposure)}` : undefined} />
+            </div>
           </section>
 
           {acct.status === 'FAILED' && (

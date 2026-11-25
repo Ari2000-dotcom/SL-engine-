@@ -1,3 +1,5 @@
+import { AlertTriangle, Layers, ListOrdered, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react';
+import { Tile } from '../pages/Analysis';
 import { useId, useState } from 'react';
 import { ActiveGlide } from './ActiveGlide';
 import { Search } from '../icons';
@@ -178,6 +180,14 @@ function AccountSection({ item, q, token, onAuthLost, onOpen, selected, onPick }
         <p className="acct__notice">{a.last_ok ? 'Broker data is stale. Showing the last successful read.' : 'Waiting for the first successful broker read.'}</p>
       )}
       {a.status === 'OK' && book && error && <p className="acct__notice">Could not refresh this account book. Showing the last loaded data.</p>}
+      {book && (
+        <div className="an-tiles an-tiles--compact">
+          <Tile icon={<Layers size={16} />} tone="blue" label="Open positions" value={legs.length} />
+          <Tile icon={bad > 0 ? <AlertTriangle size={16} /> : <ShieldCheck size={16} />} tone={bad > 0 ? 'red' : 'green'} label="Stops to review" value={bad} hint={waiting > 0 ? `${waiting} unverified` : undefined} />
+          <Tile icon={<ListOrdered size={16} />} tone="amber" label="Open orders" value={open.length} hint={`${orders.length} today`} />
+          <Tile icon={pnl >= 0 ? <TrendingUp size={16} /> : <TrendingDown size={16} />} tone={pnl >= 0 ? 'green' : 'red'} label="Open P&L" value={legs.length ? fmtSigned(pnl) : '—'} />
+        </div>
+      )}
       <div className={`acct__cols${book && (legs.length === 0 || orders.length === 0) ? ' acct__cols--stacked' : ''}`}>
         <div className="acct__col">
           <div className="acct__label">

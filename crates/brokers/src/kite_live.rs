@@ -14,6 +14,7 @@ use std::sync::RwLock;
 use std::time::Duration;
 
 const DEFAULT_BASE: &str = "https://api.kite.trade";
+const DEFAULT_WS: &str = "wss://ws.kite.trade";
 const DEFAULT_WEB: &str = "https://kite.zerodha.com";
 /// Kite's web login turns away obvious bot user agents.
 const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
@@ -30,6 +31,7 @@ pub struct KiteAuto {
 pub struct KiteBroker {
     base: String,
     web: String,
+    ws: String,
     api_key: String,
     access_token: RwLock<String>,
     auto: Option<KiteAuto>,
@@ -84,7 +86,7 @@ impl KiteBroker {
 
     /// A different base URL, for tests against a local stand-in server.
     pub fn with_base(base: &str, api_key: impl Into<String>, access_token: impl Into<String>) -> Self {
-        KiteBroker { base: base.trim_end_matches('/').to_string(), web: DEFAULT_WEB.to_string(), api_key: api_key.into(), access_token: RwLock::new(access_token.into()), auto: None, http: client() }
+        KiteBroker { base: base.trim_end_matches('/').to_string(), web: DEFAULT_WEB.to_string(), ws: DEFAULT_WS.to_string(), api_key: api_key.into(), access_token: RwLock::new(access_token.into()), auto: None, http: client() }
     }
 
     /// Log in by itself each morning (and whenever the token stops working).
@@ -94,6 +96,11 @@ impl KiteBroker {
     }
 
     /// Different API and web hosts, for tests against local stand-in servers.
+    pub fn with_ws(mut self, ws: &str) -> Self {
+        self.ws = ws.trim_end_matches('/').to_string();
+        self
+    }
+
     pub fn with_hosts(mut self, api: &str, web: &str) -> Self {
         self.base = api.trim_end_matches('/').to_string();
         self.web = web.trim_end_matches('/').to_string();
@@ -107,6 +114,12 @@ impl KiteBroker {
 
     pub fn has_token(&self) -> bool {
         !self.access_token.read().unwrap().is_empty()
+    }
+
+    /// Kite's websocket pushes a JSON text frame `{"type":"order",...}` for every order update.
+    fn ws_url(&self) -> Option<String> {
+        let token = self.access_token.read().unwrap().clone();
+        (!token.is_empty()).then(|| format!("{}?api_key={}&access_token={}", self.ws, self.api_key, token))
     }
 
     async fn get(&self, path: &str, query: &[(&str, String)]) -> Result<Value, BrokerError> {
@@ -344,6 +357,13 @@ impl BrokerAdapter for KiteBroker {
             }
         }
         Ok(out)
+    }
+
+    async fn stream_orders(&self, on_event: &(dyn Fn() + Send + Sync)) -> Result<(), BrokerError> {
+        let Some(url) = self.ws_url() else { return Err(BrokerError::SessionExpired) };
+        // Kite sends 1-byte heartbeats on its own, so only the protocol ping is needed here.
+        let feed = crate::stream::Feed { url, headers: vec![], hello: None, ping_text: None, ping_every: Duration::from_secs(30) };
+        crate::stream::listen(feed, crate::stream::looks_like_order, on_event).await
     }
 }
 

@@ -2,6 +2,7 @@ import { CheckmarkFilled, Table } from '../icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BROKER_NAME, fmtAgo, fmtClock, fmtDuration, fmtInt, fmtPct, fmtPrice, fmtRupee } from '../format';
 import type { Account, ClientOverview, Incident, Leg } from '../types';
+import { initials } from './bookParts';
 import { ConnectionPill, StatusPill, severityOf } from './StatusPill';
 
 export function Empty({ title, children, ok, icon: Icon = ok ? CheckmarkFilled : Table }: { title: string; children: React.ReactNode; ok?: boolean; icon?: typeof Table }) {
@@ -317,11 +318,17 @@ export function ClientsTable({ rows, onPick }: { rows: ClientOverview[]; onPick?
             return (
               <tr key={c.client_id} className={`${onPick ? 'click' : ''} ${c.red > 0 ? 'sev-red' : c.amber > 0 ? 'sev-amber' : ''}`} onClick={onPick ? () => onPick(c.client_id) : undefined} {...(onPick ? rowKeys(() => onPick(c.client_id)) : {})}>
                 <td>
-                  <span className="sym">{c.name}</span>
-                  <span className="sub">{c.group}</span>
+                  <span className="cl-id">
+                    <span className={`avatar cl-avatar${c.red ? ' is-red' : c.amber ? ' is-amber' : ''}`} aria-hidden="true">{initials(c.name)}</span>
+                    <span>
+                      <span className="sym">{c.name}</span>
+                      <span className="sub">{c.group}</span>
+                    </span>
+                  </span>
                 </td>
-                <td>
-                  <div className="bar" role="img" aria-label={`${c.red} red, ${c.amber} amber, ${c.green} protected, ${c.grey} waiting`}>
+                <td className="cl-cov">
+                  <span className="cl-pct num">{c.red + c.amber + c.green + c.grey === 0 ? '—' : `${Math.round((c.green / total) * 100)}%`}</span>
+                  <div className="bar bar--fat" role="img" aria-label={`${c.red} red, ${c.amber} amber, ${c.green} protected, ${c.grey} waiting`}>
                     <i className="r" style={{ width: w(c.red) }} />
                     <i className="a" style={{ width: w(c.amber) }} />
                     <i className="g" style={{ width: w(c.green) }} />
@@ -337,7 +344,7 @@ export function ClientsTable({ rows, onPick }: { rows: ClientOverview[]; onPick?
                 <td className="num">{c.green}</td>
                 <td className="num">{c.grey}</td>
                 <td className="num">
-                  {c.accounts_failed} / {c.accounts_total}
+                  <span className={`cl-feed${c.accounts_failed ? ' is-down' : ''}`}>{c.accounts_failed} / {c.accounts_total}</span>
                 </td>
               </tr>
             );

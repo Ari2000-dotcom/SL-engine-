@@ -2,17 +2,20 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { BROKER_NAME } from '../format';
 import { Tooltip } from './arc/tooltip/tooltip';
 import { ActiveGlide } from './ActiveGlide';
-import { Asleep, Book, Close, ConnectionSignal, Dashboard, Light, Logout, Notification, NotificationOff, Search, Security, Settings, SidePanelClose, SidePanelOpen, Table, WarningAlt } from '../icons';
+import { Asleep, Book, UserMultiple, Close, ConnectionSignal, Dashboard, Light, Logout, Notification, NotificationOff, Search, Security, Settings, SidePanelClose, SidePanelOpen, Table, WarningAlt } from '../icons';
 import type { Link } from '../hooks';
 import type { Account, ClientOverview, Role } from '../types';
 
-export type Page = 'overview' | 'book' | 'legs' | 'incidents' | 'accounts' | 'risk';
+export type Page = 'overview' | 'book' | 'flow' | 'analysis' | 'legs' | 'clients' | 'incidents' | 'accounts' | 'risk';
 
 export const ITEMS: { id: Page; label: string; adminOnly?: boolean }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'book', label: 'Account books' },
+  { id: 'flow', label: 'Order flow' },
+  { id: 'analysis', label: 'Analysis' },
   { id: 'legs', label: 'All open legs' },
   { id: 'incidents', label: 'Incidents' },
+  { id: 'clients', label: 'Accounts', adminOnly: true },
   { id: 'accounts', label: 'Connections', adminOnly: true },
   { id: 'risk', label: 'Risk settings', adminOnly: true },
 ];
@@ -163,7 +166,7 @@ export function Command(p: CommandProps) {
   );
 }
 
-const PAGE_ICONS = { overview: Dashboard, book: Book, legs: Table, incidents: WarningAlt, accounts: ConnectionSignal, risk: Settings };
+const PAGE_ICONS = { overview: Dashboard, book: Book, flow: Table, analysis: Dashboard, clients: UserMultiple, legs: Table, incidents: WarningAlt, accounts: ConnectionSignal, risk: Settings };
 const SIDEBAR_ID = 'desk-sidebar';
 
 interface NavigationProps {

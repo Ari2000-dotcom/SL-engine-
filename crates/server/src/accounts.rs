@@ -82,7 +82,7 @@ fn err(status: StatusCode, msg: &str) -> Response {
 }
 
 /// Trimmed, single-line, bounded. Keys and tokens are short ASCII strings; anything else is a paste mistake.
-fn clean(v: &Option<String>, max: usize) -> Option<String> {
+pub fn clean(v: &Option<String>, max: usize) -> Option<String> {
     let t = v.as_deref()?.trim();
     if t.is_empty() || t.len() > max || t.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return None;
@@ -90,7 +90,7 @@ fn clean(v: &Option<String>, max: usize) -> Option<String> {
     Some(t.to_string())
 }
 
-fn present(v: &Option<String>) -> bool {
+pub fn present(v: &Option<String>) -> bool {
     v.as_deref().is_some_and(|s| !s.trim().is_empty())
 }
 
@@ -143,7 +143,7 @@ fn clean_free(v: &str, max: usize) -> Option<String> {
 }
 
 /// The fields each broker needs, checked and tidied. A mistake here is told to the admin in plain words.
-fn check_extra(broker: Broker, api_secret: &Option<String>, given: &HashMap<String, String>) -> Result<BTreeMap<String, String>, String> {
+pub fn check_extra(broker: Broker, api_secret: &Option<String>, given: &HashMap<String, String>) -> Result<BTreeMap<String, String>, String> {
     let get = |k: &str| given.get(k).map(String::as_str).unwrap_or("");
     let mut out = BTreeMap::new();
     let ident = |k: &str, label: &str, out: &mut BTreeMap<String, String>| -> Result<(), String> {
@@ -380,6 +380,83 @@ pub async fn set_session(State(s): State<Shared>, user: AuthUser, Path(id): Path
         }
         l.ctl.wake.notify_one(); // retry now instead of after the back-off
     }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[derive(Deserialize)]
+pub struct ClientEdit {
+    name: String,
+    group: String,
+}
+
+/// Rename a client or move it to another desk. Only the name and desk change; its accounts stay as they are.
+pub async fn update_client(State(s): State<Shared>, user: AuthUser, Path(id): Path<String>, body: Result<Json<ClientEdit>, JsonRejection>) -> Response {
+    if !user.is_admin() {
+        return err(StatusCode::FORBIDDEN, "Only the administrator can manage clients");
+    }
+    let Ok(Json(req)) = body else { return err(StatusCode::BAD_REQUEST, "The form was incomplete") };
+    let (name, group) = (req.name.trim().to_string(), req.group.trim().to_string());
+    if name.is_empty() || name.chars().count() > 60 || group.is_empty() || group.chars().count() > 40 || name.chars().chain(group.chars()).any(|c| c.is_control()) {
+        return err(StatusCode::BAD_REQUEST, "Give the client a name (up to 60 letters) and a desk (up to 40).");
+    }
+    let mut store = s.store.lock().await;
+    let mut inner = s.inner.write().await;
+    let Some(pos) = inner.clients.iter().position(|c| c.id == id) else { return err(StatusCode::NOT_FOUND, "Client not found") };
+    let mut next = store.data.clone();
+    match next.clients.iter_mut().find(|c| c.id == id) {
+        Some(c) => {
+            c.name = name.clone();
+            c.group = group.clone();
+        }
+        // A client that was set up outside the vault is saved with it now.
+        None => next.clients.push(ClientInfo { id: id.clone(), name: name.clone(), group: group.clone() }),
+    }
+    if let Some(v) = store.vault.as_ref() {
+        if let Err(e) = v.save(&next) {
+            tracing::error!(error = %e, "could not save the account vault");
+            return err(StatusCode::INTERNAL_SERVER_ERROR, "Could not save the change. Check the server's data folder.");
+        }
+    }
+    store.data = next;
+    inner.clients[pos].name = name;
+    inner.clients[pos].group = group;
+    drop(inner);
+    drop(store);
+    let _ = s.notify.send(());
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[derive(Deserialize)]
+pub struct LabelEdit {
+    label: String,
+}
+
+/// Change the name an account is shown under (for example "Angel One (F&O)").
+pub async fn update_label(State(s): State<Shared>, user: AuthUser, Path(id): Path<String>, body: Result<Json<LabelEdit>, JsonRejection>) -> Response {
+    if !user.is_admin() {
+        return err(StatusCode::FORBIDDEN, "Only the administrator can manage accounts");
+    }
+    let Ok(Json(req)) = body else { return err(StatusCode::BAD_REQUEST, "The form was incomplete") };
+    let label = req.label.trim().to_string();
+    if label.is_empty() || label.chars().count() > 40 || label.chars().any(|c| c.is_control()) {
+        return err(StatusCode::BAD_REQUEST, "Give the account a name of up to 40 letters.");
+    }
+    let mut store = s.store.lock().await;
+    let Some(pos) = store.data.accounts.iter().position(|a| a.info.account_id == id) else { return err(StatusCode::NOT_FOUND, "Account not found") };
+    let mut next = store.data.clone();
+    next.accounts[pos].info.label = label.clone();
+    if let Err(e) = store.vault.as_ref().map(|v| v.save(&next)).unwrap_or(Ok(())) {
+        tracing::error!(error = %e, "could not save the account vault");
+        return err(StatusCode::INTERNAL_SERVER_ERROR, "Could not save the change. Check the server's data folder.");
+    }
+    store.data = next;
+    drop(store);
+    let mut inner = s.inner.write().await;
+    if let Some(h) = inner.health.iter_mut().find(|h| h.info.account_id == id) {
+        h.info.label = label;
+    }
+    drop(inner);
+    let _ = s.notify.send(());
     StatusCode::NO_CONTENT.into_response()
 }
 

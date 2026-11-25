@@ -1,6 +1,7 @@
 mod accounts;
 mod api;
 mod auth;
+mod creds;
 mod incidents;
 mod monitor;
 mod state;

@@ -46,4 +46,13 @@ pub trait BrokerAdapter: Send + Sync {
     /// Orders (including GTT stops), trades and positions, already normalized.
     async fn fetch_books(&self) -> Result<Books, BrokerError>;
     async fn fetch_ltp(&self, keys: &[InstrumentKey]) -> Result<HashMap<InstrumentKey, f64>, BrokerError>;
+
+    /// Listens to the broker's order-update websocket and calls `on_event` for each order update, so the
+    /// poller can re-read the books at once instead of waiting out its interval. Read-only: the socket is
+    /// only listened to. Returns when the connection ends; the caller reconnects. The default has no
+    /// stream, and the regular polling covers it.
+    async fn stream_orders(&self, _on_event: &(dyn Fn() + Send + Sync)) -> Result<(), BrokerError> {
+        std::future::pending::<()>().await;
+        Ok(())
+    }
 }

@@ -1,11 +1,12 @@
+import { AlertTriangle, Radio, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Donut, Tile } from './Analysis';
 import { useMemo, useState } from 'react';
 import { fmtDuration } from '../format';
 import Switch from '../components/arc/switch/switch';
-import { Gauge } from '../components/arc/gauge/gauge';
 import { ClientsTable, Empty, IncidentsTable, LegsTable, type Lookups, type OpenLeg } from '../components/tables';
-import { Metric, PageHead } from '../components/cards';
+import { PageHead } from '../components/cards';
 import type { Page } from '../components/Shell';
-import { Add, ConnectionSignal, Search, StatProtected, StatUnprotected, Table, WarningAlt } from '../icons';
+import { Add, ConnectionSignal, Search, Table, WarningAlt } from '../icons';
 import type { ClientOverview, StateView } from '../types';
 
 interface Props {
@@ -79,12 +80,6 @@ export function Overview({ view, now, look, onAck, ackBusy, onNav, onOpen, selec
   const failed = accounts.filter((account) => account.status === 'FAILED').length;
   const reporting = accounts.filter((account) => account.status === 'OK').length;
   const longest = open.reduce((max, incident) => Math.max(max, (now - Date.parse(incident.opened_at)) / 1000), 0);
-  const coverage = [
-    { label: 'Protected', count: totals.green, tone: 'green' },
-    { label: 'Unprotected', count: totals.red, tone: 'red' },
-    { label: 'Needs review', count: totals.amber, tone: 'amber' },
-    { label: 'Awaiting verification', count: totals.grey, tone: 'neutral' },
-  ] as const;
 
   const [q, setQ] = useState('');
   const [problemsOnly, setProblemsOnly] = useState(false);
@@ -117,19 +112,11 @@ export function Overview({ view, now, look, onAck, ackBusy, onNav, onOpen, selec
         }
       />
 
-      <div className="metrics">
-        <Metric label="Unprotected" value={totals.red} tone="red" icon={StatUnprotected}>
-          {unacked ? `${unacked} awaiting acknowledgement` : 'Missing or invalid stop-loss'}
-        </Metric>
-        <Metric label="Needs review" value={totals.amber} tone="amber" icon={WarningAlt}>
-          Coverage or trigger issues
-        </Metric>
-        <Metric label="Protected" value={totals.green} tone="green" icon={StatProtected}>
-          {totals.total ? `Of ${totals.total} open legs` : 'No open legs to check'}
-        </Metric>
-        <Metric label="Broker feeds" value={reporting} unit={accounts.length ? `/ ${accounts.length}` : undefined} tone="blue" icon={ConnectionSignal}>
-          {accounts.length ? <>{failed} down · {accounts.length - reporting - failed} connecting</> : 'No accounts connected'}
-        </Metric>
+      <div className="an-tiles">
+        <Tile icon={<ShieldAlert size={18} />} tone="red" label="Unprotected" value={totals.red} hint={unacked ? `${unacked} awaiting acknowledgement` : 'Missing or invalid stop-loss'} />
+        <Tile icon={<AlertTriangle size={18} />} tone="amber" label="Needs review" value={totals.amber} hint="Coverage or trigger issues" />
+        <Tile icon={<ShieldCheck size={18} />} tone="green" label="Protected" value={totals.green} hint={totals.total ? `Of ${totals.total} open legs` : 'No open legs to check'} />
+        <Tile icon={<Radio size={18} />} tone="blue" label="Broker feeds" value={accounts.length ? `${reporting} / ${accounts.length}` : '0'} hint={accounts.length ? `${failed} down · ${accounts.length - reporting - failed} connecting` : 'No accounts connected'} />
       </div>
 
       <div className="overview-grid">
@@ -155,27 +142,7 @@ export function Overview({ view, now, look, onAck, ackBusy, onNav, onOpen, selec
         <section className="core coverage">
           <header className="overview-panel-head"><div><h2>Stop-loss coverage</h2><p>Breakdown of all open legs</p></div></header>
           <div className="coverage__body">
-            {totals.total ? (
-              <Gauge
-                label="Legs protected"
-                value={Math.round((totals.green / totals.total) * 100)}
-                detail={`${totals.green} of ${totals.total} open legs have a valid stop-loss`}
-                thresholds={[{ from: 0, tone: 'danger', label: 'Exposed' }, { from: 70, tone: 'warning', label: 'Partly covered' }, { from: 95, tone: 'success', label: 'Covered' }]}
-              />
-            ) : (
-              <p className="coverage__headline"><strong className="num">—</strong><span>No open legs to check</span></p>
-            )}
-            <div className="coverage__bar" aria-hidden="true">
-              {coverage.filter((item) => item.count > 0).map((item) => <span key={item.tone} className={`coverage__segment tone-${item.tone}`} style={{ flexGrow: item.count }} />)}
-            </div>
-            <dl className="coverage__legend">
-              {coverage.map((item) => (
-                <div key={item.tone}>
-                  <dt><i className={`tone-${item.tone}`} aria-hidden="true" />{item.label}</dt>
-                  <dd className="num">{item.count}</dd>
-                </div>
-              ))}
-            </dl>
+            <Donut totals={totals} />
           </div>
         </section>
       </div>
