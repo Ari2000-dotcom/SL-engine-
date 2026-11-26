@@ -4,6 +4,7 @@ import { BROKER_NAME, fmtAgo, fmtClock, fmtDuration, fmtInt, fmtPct, fmtPrice, f
 import type { Account, ClientOverview, Incident, Leg } from '../types';
 import { initials } from './bookParts';
 import { ConnectionPill, StatusPill, severityOf } from './StatusPill';
+import { ContractLabel } from './Contract';
 
 export function Empty({ title, children, ok, icon: Icon = ok ? CheckmarkFilled : Table }: { title: string; children: React.ReactNode; ok?: boolean; icon?: typeof Table }) {
   return (
@@ -163,7 +164,7 @@ export function IncidentsTable(props: {
                 {!compact && showClient && <td>{look.clientName(i.client_id)}</td>}
                 {!compact && <td>{look.brokerOf(i.account_id)}</td>}
                 <td>
-                  <span className="sym" title={i.symbol}>{i.symbol}</span>
+                  <span className="sym"><ContractLabel symbol={i.symbol} /></span>
                   {compact && <span className="sub">{showClient ? look.clientName(i.client_id) : look.brokerOf(i.account_id)}</span>}
                 </td>
                 {!compact && (
@@ -259,7 +260,7 @@ export function LegsTable({
               {showClient && <td>{look.clientName(l.client_id)}</td>}
               <td>{look.brokerOf(l.account_id)}</td>
               <td>
-                <span className="sym">{l.symbol}</span>
+                <span className="sym"><ContractLabel symbol={l.symbol} /></span>
                 <span className="sub">
                   {l.exchange} · {l.product.toLowerCase()}
                 </span>

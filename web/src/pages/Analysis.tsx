@@ -4,6 +4,7 @@ import { BROKER_NAME, fmtDuration, fmtInt } from '../format';
 import { useFlowRows, type FlowRow } from './Flow';
 import type { Page } from '../components/Shell';
 import type { Incident, StateView } from '../types';
+import { ContractLabel } from '../components/Contract';
 
 interface Props {
   view: StateView;
@@ -180,7 +181,7 @@ function Alerts({ incidents, now, onNav }: { incidents: Incident[]; now: number;
             <li key={i.id}>
               <span className="an-alerts__icon" aria-hidden="true"><AlertTriangle size={16} /></span>
               <span>
-                <b>{i.symbol}</b>
+                <b><ContractLabel symbol={i.symbol} /></b>
                 <small>{i.current_status.replace(/_/g, ' ').toLowerCase()} · {i.client_id}</small>
               </span>
               <em className="num">{fmtDuration((now - new Date(i.opened_at).getTime()) / 1000)}</em>

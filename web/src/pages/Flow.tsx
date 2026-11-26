@@ -7,6 +7,7 @@ import { BROKER_NAME, fmtClock, fmtDuration, fmtInt, fmtPrice } from '../format'
 import { usePolled } from '../hooks';
 import type { BookView, Order, StateView } from '../types';
 import type { OpenLeg } from '../components/tables';
+import { ContractLabel } from '../components/Contract';
 
 const cap = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 const STOP_KINDS = new Set(['SL_LIMIT', 'SL_MARKET', 'GTT_SL']);
@@ -97,10 +98,10 @@ export function Flow({ view, now, token, onAuthLost, onOpen }: Props) {
             leading={[{ label: 'Copy ID', icon: <Copy size={18} />, tone: 'neutral', keepRow: true, onSelect: () => void navigator.clipboard?.writeText(r.entry.broker_order_id) }]}
             trailing={[{ label: 'Open leg', icon: <ExternalLink size={18} />, tone: 'accent', keepRow: true, onSelect: () => onOpen(`${r.accountId}|${cap(r.entry.exchange)}|${r.entry.symbol}|${cap(r.entry.product)}`) }]}
           >
-            <div className="flow__row">
+            <div className={`flow__row flow__row--${r.entry.side === 'BUY' ? 'buy' : 'sell'}${waiting ? ' is-waiting' : ''}`}>
               <div className="flow__main">
                 <Side side={r.entry.side} />
-                <b className="sym">{r.entry.symbol}</b>
+                <b className="sym"><ContractLabel symbol={r.entry.symbol} broker={a?.broker} /></b>
                 <span className="sub">{a ? BROKER_NAME[a.broker] : r.accountId} · {r.entry.exchange} · {r.entry.product.toLowerCase()}</span>
               </div>
               <div className="flow__cell">

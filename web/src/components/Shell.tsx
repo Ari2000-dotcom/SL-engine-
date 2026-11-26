@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { BROKER_NAME } from '../format';
 import { Tooltip } from './arc/tooltip/tooltip';
 import { ActiveGlide } from './ActiveGlide';
-import { Asleep, Book, UserMultiple, Close, ConnectionSignal, Dashboard, Light, Logout, Notification, NotificationOff, Search, Security, Settings, SidePanelClose, SidePanelOpen, Table, WarningAlt } from '../icons';
+import { Asleep, ChartColumn, DataTable, FlowIcon, Folders, Layers, UserMultiple, Close, ConnectionSignal, Dashboard, Light, Logout, Notification, NotificationOff, Search, Security, Settings, SidePanelClose, SidePanelOpen, WarningAlt } from '../icons';
 import type { Link } from '../hooks';
 import type { Account, ClientOverview, Role } from '../types';
 
@@ -167,7 +167,8 @@ export function Command(p: CommandProps) {
   );
 }
 
-const PAGE_ICONS = { overview: Dashboard, book: Book, orders: Book, flow: Table, analysis: Dashboard, clients: UserMultiple, legs: Table, incidents: WarningAlt, accounts: ConnectionSignal, risk: Settings };
+// Each screen has its own icon, since the activity bar shows icons only.
+const PAGE_ICONS = { overview: Dashboard, book: Folders, orders: DataTable, flow: FlowIcon, analysis: ChartColumn, clients: UserMultiple, legs: Layers, incidents: WarningAlt, accounts: ConnectionSignal, risk: Settings };
 const SIDEBAR_ID = 'desk-sidebar';
 
 interface NavigationProps {

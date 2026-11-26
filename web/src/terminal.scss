@@ -1,0 +1,898 @@
+// Desk terminal skin, modelled on pro dealer terminals (Interactive Brokers TWS, XTS, NEST).
+// Loaded after styles.scss and arc-bridge.scss; delete its import in main.tsx to get the old look back.
+//
+// Principles
+//  - Charcoal, never pitch black; soft off-white text, never pure white. Pure #fff on #000 glares.
+//  - Segoe UI 13px, regular weight, mixed case. Its digits are tabular, so figures line up.
+//  - Flat: square corners, 1px rules, no shadows, no pills, no icon tiles.
+//  - Ruled grids with a line between every row and column.
+//  - Order rows carry their side as a background tint (blue buy, red sell), as in TWS. A filled leg that
+//    is open with no stop-loss is the one solid red block on screen.
+
+// ---------- Tokens ----------
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #15171b;
+  --surface: #1d2025;
+  --well: #17191d;
+  --surface-2: #23272d;
+  --surface-3: #2c3138;
+  --toolbar-bg: #23272d;
+  --toolbar-edge: #343a42;
+  --toolbar-tint: #2c3138;
+  --toolbar-accent: #d3d7dd;
+  --line: #31363e;
+  --line-strong: #3d434c;
+  --panel-edge: #31363e;
+  --strip-edge: #31363e;
+  --hair: #2a2e35;
+  --rule: #31363e;
+  --text: #c4c9d0;
+  --text-1: #b5bbc3;
+  --text-2: #8f97a2;
+  --text-3: #767e8a;
+  --accent: #6f9fdc;
+  --accent-fill: #3b6aa8;
+  --accent-ink: #f2f5fa;
+  --blue: #6ea8ff;
+  --focus-edge: #5b9bff;
+  --red: #d98282;
+  --amber: #cdae6a;
+  --green: #74b98d;
+  --grey: #7d8591;
+  --wash: #262a31;
+  --wash-2: #2e333b;
+  --glass: #1d2025;
+  --shadow: 0 8px 24px rgb(0 0 0 / 45%);
+
+  --sidebar-bg: #1a1d22;
+  --sidebar-text: #d3d7dd;
+  --sidebar-muted: #99a1ac;
+  --sidebar-edge: #31363e;
+  --sidebar-hover: #23272d;
+  --sidebar-active: #2a3140;
+  --sidebar-active-edge: #3d434c;
+  --sidebar-accent: #6ea8ff;
+  --sidebar-mark: #2c3138;
+
+  --grid-bg: #1b1e23;
+  --grid-head: #262a31;
+  --grid-head-text: #a3aab4;
+  --grid-line: #2b3037;
+  --row-hover: #262b33;
+  --row-pick: #2b3a52;
+  --buy: #82a9d9;
+  --sell: #d98f8f;
+  --buy-row: #1e2633;
+  --buy-row-hover: #242e3d;
+  --sell-row: #2e2327;
+  --sell-row-hover: #362a2f;
+  --nosl-row: #3b2426;
+  --nosl-cell: #8a3a3a;
+  --nosl-ink: #f1dcdc;
+  --ce: #d3d7dd;
+  --pe: #d3d7dd;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #dfe2e6;
+  --text: #2a2f36;
+  --surface: #f4f5f7;
+  --well: #ffffff;
+  --surface-2: #eaecef;
+  --surface-3: #dfe2e6;
+  --toolbar-bg: #eaecef;
+  --toolbar-edge: #c9ced5;
+  --toolbar-tint: #dfe2e6;
+  --toolbar-accent: #1f2328;
+  --line: #cfd4da;
+  --line-strong: #b9bfc7;
+  --panel-edge: #c9ced5;
+  --strip-edge: #c9ced5;
+  --hair: #dde1e6;
+  --rule: #cfd4da;
+  --text: #1f2328;
+  --text-1: #2b3036;
+  --text-2: #4f5660;
+  --text-3: #66707b;
+  --accent: #1f5fc4;
+  --accent-fill: #1f5fc4;
+  --accent-ink: #ffffff;
+  --blue: #1f5fc4;
+  --focus-edge: #1f5fc4;
+  --red: #c4302b;
+  --amber: #8f5c00;
+  --green: #17803d;
+  --grey: #66707b;
+  --wash: #e6e9ec;
+  --wash-2: #dde3ec;
+  --glass: #f4f5f7;
+  --shadow: 0 8px 24px rgb(0 0 0 / 18%);
+
+  --sidebar-bg: #eaecef;
+  --sidebar-text: #1f2328;
+  --sidebar-muted: #4f5660;
+  --sidebar-edge: #c9ced5;
+  --sidebar-hover: #dfe2e6;
+  --sidebar-active: #d6e2f5;
+  --sidebar-active-edge: #b9bfc7;
+  --sidebar-accent: #1f5fc4;
+  --sidebar-mark: #dfe2e6;
+
+  --grid-bg: #fafbfc;
+  --grid-head: #e6e9ed;
+  --grid-head-text: #2b3036;
+  --grid-line: #e0e4e9;
+  --row-hover: #eef2f7;
+  --row-pick: #cfe0fa;
+  --buy: #1f5fc4;
+  --sell: #c4302b;
+  --buy-row: #e6eefb;
+  --buy-row-hover: #dbe6f8;
+  --sell-row: #fbe9e8;
+  --sell-row-hover: #f6dedc;
+  --nosl-row: #f8d4d2;
+  --nosl-cell: #c4302b;
+  --nosl-ink: #ffffff;
+  --ce: #1f2328;
+  --pe: #1f2328;
+}
+
+:root {
+  --sans: 'Segoe UI', 'Segoe UI Variable Text', Tahoma, Arial, sans-serif;
+  --t-2xs: 11px;
+  --t-xs: 12px;
+  --t-sm: 13px;
+  --t-md: 13px;
+  --t-lg: 15px;
+  --t-xl: 17px;
+  --t-kpi: 20px;
+  --r-tray: 0;
+  --r-core: 0;
+  --r: 0;
+  --r-sm: 0;
+  --row-h: 23px;
+  --head-h: 25px;
+  --control-h: 26px;
+  --chrome-h: 40px;
+  --gutter: 8px;
+  --gap: 8px;
+  --lift: none;
+}
+
+:root[data-theme='dark'], :root:not([data-theme]) {
+  scrollbar-color: #3d434c transparent;
+  ::selection { background: #2f5a9c; color: #f2f5fa; }
+  input, textarea { caret-color: #d3d7dd; }
+  input::placeholder { color: #737b86; }
+}
+:root[data-theme='light'] {
+  scrollbar-color: #b9bfc7 transparent;
+  ::selection { background: #cfe0fa; color: #1f2328; }
+}
+
+body {
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.38;
+  -webkit-font-smoothing: auto;
+}
+.num, .mono, td, .count, kbd { font-variant-numeric: tabular-nums; }
+
+// Flat everywhere.
+.btn, .sel, .search, .cmd, .cmd__list, .cmd__item, .iconbtn, .seg, .seg button, .pill, .tag, .badge, .count,
+.avatar, .brk, .feed, .banner, .tray, .core, .metric, .kpi, .an-tile, .an-panel, .cboard, .acct, .tile,
+.ob-chip, .ob-search, .ob-cols__menu, .tbar__win, .tbar__count, .sidebar__item, .sidebar__count,
+.sidebar__avatar, .desk-brand__mark, .drawer, .cd-chip, .cd-state, .cl-feed, .login, .glide, .an-tile__icon,
+.an-heat__cell, .an-legend i, .bar, .bar i, .bar--fat, input, select, textarea, kbd {
+  border-radius: 0 !important;
+}
+.tray, .core, .metric, .kpi, .an-tile, .an-panel, .cboard, .acct, .login { box-shadow: none !important; }
+
+// ---------- Frame ----------
+.toolbar {
+  height: var(--chrome-h);
+  padding: 0 8px;
+  background: var(--toolbar-bg);
+  border-bottom: 1px solid var(--toolbar-edge);
+  &__name { color: var(--text); font-size: 14px; font-weight: 600; }
+  &__clock { color: var(--text-2); font-size: 12px; b { color: var(--text); font-weight: 600; font-size: 13px; } }
+}
+.cmd {
+  height: 26px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  &__input { color: var(--text); font-size: 13px; }
+  kbd { padding: 1px 4px; border: 1px solid var(--line); background: transparent; color: var(--text-3); font-size: 11px; }
+  &__list { border: 1px solid var(--line-strong); background: var(--surface-2); }
+  &__item { font-size: 13px; }
+}
+.feed {
+  padding: 2px 8px;
+  border: 1px solid var(--green);
+  background: transparent;
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+  i { width: 6px; height: 6px; border-radius: 50%; }
+  &--connecting, &--down { border-color: var(--amber); color: var(--amber); background: transparent; }
+}
+.iconbtn { color: var(--text-2); &:hover { background: var(--surface-3); color: var(--text); } }
+
+.desk-brand {
+  strong { color: var(--sidebar-text); font-size: 14px; font-weight: 700; letter-spacing: 0; }
+  small { color: var(--sidebar-muted); font-size: 11px; }
+  &__mark { width: 28px; height: 28px; background: var(--accent-fill); color: #fff; svg { width: 16px; height: 16px; } }
+}
+
+// Menu bar and window tabs.
+.tbar { background: var(--toolbar-bg); border-bottom: 1px solid var(--toolbar-edge); }
+.tbar__menu { padding: 0 4px; border-bottom: 1px solid var(--toolbar-edge); }
+.tbar__item {
+  padding: 7px 12px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 400;
+  &:hover { background: var(--surface-3); color: var(--text); }
+  &[aria-current='page'] {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    &::after { display: block; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); }
+  }
+}
+.tbar__count { padding: 0 4px; background: var(--red); color: #fff; font-size: 11px; font-weight: 600; }
+.tbar__windows { gap: 0; padding: 0 4px; background: var(--bg); }
+.tbar__win {
+  border: 1px solid transparent;
+  border-bottom: 0;
+  background: transparent;
+  color: var(--text-2);
+  button { padding: 4px 10px; font-size: 12px; }
+  .tbar__x { padding: 4px 6px 4px 0; }
+  &:hover { color: var(--text); }
+  &[data-active='true'] { border-color: var(--line); background: var(--surface); color: var(--text); font-weight: 600; box-shadow: inset 0 2px 0 var(--accent); }
+}
+
+.desk-status {
+  padding: 3px 8px;
+  gap: 0;
+  border-top: 1px solid var(--toolbar-edge);
+  background: var(--toolbar-bg);
+  color: var(--text-2);
+  font-size: 12px;
+  > span { padding: 0 12px; border-right: 1px solid var(--line-strong); }
+  > span:first-child { padding-left: 0; }
+  > span:last-child { border-right: 0; }
+  b { color: var(--text); font-weight: 600; }
+}
+
+// ---------- Sidebar ----------
+.app { --sidebar-size: 210px; }
+.sidebar {
+  &__brand { height: var(--chrome-h); }
+  &__nav { gap: 12px; padding: 8px 0; }
+  &__label { margin: 0 12px 4px; color: var(--text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
+  &__item {
+    min-height: 30px;
+    padding: 4px 12px;
+    border: 0;
+    color: var(--sidebar-muted);
+    font-size: 13px;
+    font-weight: 400;
+    svg { width: 16px; height: 16px; }
+    &:hover { background: var(--sidebar-hover); color: var(--sidebar-text); }
+    &[aria-current='page'] { background: var(--sidebar-active); color: var(--sidebar-text); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); svg { color: var(--sidebar-accent); } }
+  }
+  &__count { background: var(--red); color: #fff; font-weight: 600; }
+  &__avatar { width: 28px; height: 28px; background: var(--surface-3); border-color: var(--line-strong); color: var(--text); }
+}
+.glide--nav { display: none; }
+
+// ---------- Windows ----------
+.content { padding: 8px var(--gutter); gap: 8px; }
+
+.head {
+  margin: 0;
+  padding: 0;
+  align-items: center;
+  h1 { color: var(--text); font-size: 15px; font-weight: 600; letter-spacing: 0; line-height: 1.3; }
+  p { margin-top: 2px; color: var(--text-2); font-size: 12px; }
+  &__eyebrow { color: var(--text-3); font-size: 12px; }
+  .count { height: 18px; min-width: 0; padding: 0 6px; background: var(--surface-3); color: var(--text-1); font-size: 12px; }
+}
+
+.tray, .core { border-color: var(--panel-edge); background: var(--surface); }
+.core__head {
+  min-height: 30px;
+  padding: 4px 10px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  h2, h3 { color: var(--text); font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  p { color: var(--text-2); font-size: 12px; }
+  .count { height: 18px; min-width: 0; padding: 0 6px; background: var(--surface-3); color: var(--text-1); font-size: 12px; }
+}
+.core__foot { border-top: 1px solid var(--line); background: var(--surface-2); color: var(--text-2); font-size: 12px; }
+
+// ---------- Ruled grids ----------
+.dt, .ob-grid {
+  font-size: 13px;
+  font-weight: 400;
+  border-collapse: collapse;
+  background: var(--grid-bg);
+}
+.dt th, .ob-grid th {
+  height: var(--head-h);
+  padding: 0 7px;
+  background: var(--grid-head);
+  color: var(--grid-head-text);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  border: 1px solid var(--line-strong);
+  border-top: 0;
+  box-shadow: none;
+}
+.dt td, .ob-grid td {
+  height: var(--row-h);
+  padding: 0 7px;
+  color: var(--text);
+  border: 1px solid var(--grid-line);
+  box-shadow: none;
+}
+.dt th:first-child, .dt td:first-child, .ob-grid th:first-child, .ob-grid td:first-child { border-left: 0; }
+.dt th:last-child, .dt td:last-child, .ob-grid th:last-child, .ob-grid td:last-child { border-right: 0; }
+.dt tbody tr, .ob-grid tbody tr {
+  border-left: 0;
+  &, & td, &:nth-child(even), &:nth-child(even) td { background: var(--grid-bg); }
+  &:hover, &:hover td { background: var(--row-hover); }
+  &.is-selected td { background: var(--row-pick); }
+  &.is-done td { color: var(--text-3); }
+}
+.dt {
+  .sym { color: var(--text); font-weight: 600; }
+  .sub { color: var(--text-2); font-size: 12px; }
+  td.wrap { color: var(--text-2); }
+}
+
+// ---------- Order book ----------
+.ob-bar { padding: 4px 6px; gap: 4px 12px; background: var(--surface-2); border-bottom: 1px solid var(--line-strong); }
+.ob-tabs, .ob-status { gap: 0; }
+.ob-status { padding-left: 10px; border-left: 1px solid var(--line-strong); }
+.ob-tabs button, .ob-chip {
+  position: relative;
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  i { margin-left: 6px; color: var(--text-2); font-style: normal; opacity: 1; }
+  &:hover { background: var(--surface-3); color: var(--text); }
+}
+.ob-tabs button[aria-selected='true'], .ob-chip[aria-pressed='true'],
+.ob-chip--executed[aria-pressed='true'], .ob-chip--rejected[aria-pressed='true'], .ob-chip--pending[aria-pressed='true'] {
+  background: var(--surface);
+  border: 0;
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
+  i { color: var(--text); }
+}
+.ob-chip--nosl.is-alert { color: var(--red); font-weight: 700; i { color: var(--red); } }
+.ob-chip--nosl.is-alert[aria-pressed='true'] { box-shadow: inset 0 -2px 0 var(--red); }
+
+.ob-filters .btn, .ob-filters .sel, .ob-search {
+  height: 26px;
+  min-height: 26px;
+  border: 1px solid var(--line-strong);
+  background: var(--well);
+  color: var(--text);
+  font-size: 13px;
+}
+.ob-cols__menu { border: 1px solid var(--line-strong); background: var(--surface-2); }
+// Fills the window down to the status bar, so the footer totals are always in view.
+.ob-scroll { max-height: calc(100dvh - 232px); min-height: 10rem; background: var(--grid-bg); }
+
+// Side as a row tint (TWS style), plus a 3px edge so it survives selection and hover.
+.ob-grid tbody tr.is-buy, .ob-grid tbody tr.is-buy td { background: var(--buy-row); }
+.ob-grid tbody tr.is-sell, .ob-grid tbody tr.is-sell td { background: var(--sell-row); }
+.ob-grid tbody tr.is-buy:hover, .ob-grid tbody tr.is-buy:hover td { background: var(--buy-row-hover); }
+.ob-grid tbody tr.is-sell:hover, .ob-grid tbody tr.is-sell:hover td { background: var(--sell-row-hover); }
+.ob-grid tbody tr.is-buy td:first-child { box-shadow: inset 3px 0 0 var(--buy); }
+.ob-grid tbody tr.is-sell td:first-child { box-shadow: inset 3px 0 0 var(--sell); }
+.ob-grid tbody tr.is-picked td { background: var(--row-pick); }
+.ob-grid tbody tr.is-picked { outline: 1px solid var(--accent); outline-offset: -1px; }
+
+// Cancelled and rejected rows fade back: their tint is dropped and text dimmed.
+.ob-grid tbody tr.is-dead, .ob-grid tbody tr.is-dead td { background: var(--grid-bg); color: var(--text-3); }
+.ob-grid tbody tr.is-dead .ob-sym, .ob-grid tbody tr.is-dead .ob-strike, .ob-grid tbody tr.is-dead .opt { color: var(--text-3); }
+.ob-grid tbody tr.is-dead .bs { opacity: 0.7; }
+
+// Open with no stop: the one loud row.
+.ob-grid tbody tr.is-nosl, .ob-grid tbody tr.is-nosl td { background: var(--nosl-row); }
+.ob-grid tbody tr.is-nosl td:first-child { box-shadow: inset 4px 0 0 var(--red); }
+.ob-grid tbody tr.is-nosl td:has(.sl--missing) { background: var(--nosl-cell); }
+
+.ob-grid .ob-sym, .ob-grid .is-buy .ob-sym, .ob-grid .is-sell .ob-sym { color: var(--text); font-weight: 600; }
+.ob-strike { color: var(--text); font-weight: 700; }
+.ob-time, .ob-dim, .ob-grid .mono { color: var(--text-1); font-family: var(--sans); font-size: 13px; }
+.ob-side, .ob-opt { text-align: left; }
+.opt { color: var(--text); font-weight: 600; }
+.bs {
+  font-weight: 700;
+  &--buy { color: var(--buy); }
+  &--sell { color: var(--sell); }
+}
+.ob-remark { color: var(--text-2); font-size: 12px; }
+.ob-state {
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  &--executed { color: var(--text); }
+  &--rejected { color: var(--red); font-weight: 600; }
+  &--cancelled { color: var(--text-3); }
+  &--pending { color: var(--amber); font-weight: 600; }
+}
+.sl {
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  &::before { display: none; }
+  &--placed { color: var(--green); font-weight: 600; }
+  &--hit { color: var(--amber); font-weight: 600; }
+  &--closed { color: var(--text-2); }
+  &--stop { color: var(--text-2); }
+  &--missing { padding: 0; background: none; color: var(--nosl-ink); font-weight: 700; letter-spacing: 0.02em; }
+}
+
+.ob-foot {
+  padding: 3px 8px;
+  gap: 2px 16px;
+  background: var(--surface-2);
+  border-top: 1px solid var(--line-strong);
+  color: var(--text-2);
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  b { margin-left: 4px; color: var(--text); font-weight: 600; font-size: 12px; }
+}
+.ob-foot__alert, .ob-foot__alert b { color: var(--red) !important; font-weight: 700; }
+.ob-empty { color: var(--text-2); }
+
+// ---------- Controls ----------
+.btn {
+  min-height: 26px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  &:hover { background: var(--surface-3); }
+}
+.btn--primary { border-color: var(--accent-fill); background: var(--accent-fill); color: var(--accent-ink); &:hover { background: var(--accent); } }
+.btn--quiet { border-color: transparent; background: none; color: var(--accent); }
+.sel, select.sel { min-height: 26px; font-size: 13px; }
+.search { background: var(--well); }
+.seg { gap: 0; button { font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; } }
+.glide--pill { background: var(--surface-3); }
+.glide--line { background: var(--accent); }
+.banner { font-size: 13px; }
+
+// Status labels: icon and word in colour, no box.
+.pill, .tag {
+  min-height: 0 !important;
+  padding: 0;
+  border: 0 !important;
+  background: none !important;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  svg { width: 14px; height: 14px; }
+}
+
+// Side and order-state words on boards and leg tables.
+.side, .state {
+  height: auto;
+  padding: 0;
+  background: none !important;
+  box-shadow: none !important;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  svg { display: none; }
+}
+.side--buy { color: var(--buy); }
+.side--sell { color: var(--sell); }
+.state { color: var(--text-1); font-weight: 400; }
+.state--trigger_pending, .state--open, .state--pending_new, .state--partial { color: var(--amber); font-weight: 600; }
+.state--complete { color: var(--text); }
+.state--rejected { color: var(--red); font-weight: 600; }
+.state--cancelled { color: var(--text-3); }
+
+// ---------- Figures ----------
+.metric {
+  min-height: 0;
+  padding: 10px 12px;
+  background: var(--surface);
+  h2 { color: var(--text-2); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+  &__icon { width: auto; height: auto; background: none !important; color: var(--text-3) !important; svg { width: 16px; height: 16px; } }
+  &__value { color: var(--text); font-weight: 600; }
+  &__detail { color: var(--text-2); font-size: 12px; }
+}
+.an-tile { background: var(--surface); }
+.an-tile__icon { background: none !important; color: var(--text-3) !important; }
+.an-tile b { color: var(--text); font-weight: 600; }
+.an-panel { background: var(--surface); }
+.avatar { background: var(--surface-3); border: 1px solid var(--line-strong); color: var(--text-1); }
+.pnl--up { color: var(--green); font-weight: 600; }
+.pnl--down { color: var(--red); font-weight: 600; }
+.metric__icon, .stats [class*='icon'] { background: none !important; color: var(--text-3) !important; }
+
+// ---------- Fixes from the screen audit ----------
+// Two-line cells (instrument over order detail) get room to breathe.
+.dt td:has(.sub) { height: auto; padding-top: 3px; padding-bottom: 3px; }
+.dt .sub { margin-top: 0; line-height: 1.3; }
+.dt .sym { line-height: 1.3; }
+
+// Order flow as a dense ruled list, each row tinted by side like the order book.
+.flow { display: block; border: 1px solid var(--panel-edge); background: var(--grid-bg); }
+.flow__row {
+  grid-template-columns: minmax(16rem, 1.6fr) 1fr 1.2fr 9rem;
+  gap: 12px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--grid-line);
+  background: var(--grid-bg);
+  .sym { color: var(--text); font-weight: 600; }
+  .sub { color: var(--text-2); font-size: 12px; }
+}
+.flow__row--buy { background: var(--buy-row); box-shadow: inset 3px 0 0 var(--buy); }
+.flow__row--sell { background: var(--sell-row); box-shadow: inset 3px 0 0 var(--sell); }
+.flow__row.is-waiting { background: var(--nosl-row); box-shadow: inset 4px 0 0 var(--red); }
+.flow__cell small, .flow__gap small { color: var(--text-2); font-size: 11px; }
+.flow__cell .num { color: var(--text); }
+.flow__gap b { font-size: 14px; color: var(--text); }
+.flow__gap.is-slow b { color: var(--amber); }
+.flow__gap.is-waiting b { color: var(--red); }
+
+// Risk form: fields wide enough to show their values.
+.risk-form { max-width: 84rem; }
+.risk-grid { grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr)); }
+
+// The swipe list wraps each flow row in a 64px padded cell; flatten it so rows sit edge to edge.
+.flow [class*='_content_'] { min-height: 0; padding: 0 4px 0 0; background: transparent; }
+.flow [class*='_content_']::after { display: none; }
+.flow [class*='_body_'] { flex: 1 1 auto; }
+.flow [class*='_row_'] { background: var(--grid-bg); }
+
+// ---------- Contract: strike and CE/PE read as one unit ----------
+// CE is green and PE orange, so they never collide with the blue buy / red sell row colours.
+:root, :root[data-theme='dark'] { --ce: #7dbf98; --pe: #d4a374; }
+:root[data-theme='light'] { --ce: #0f7a3a; --pe: #b55a00; }
+
+.ct-strike {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  b { color: var(--text); font-size: 14px; font-weight: 700; }
+}
+.ct-type {
+  display: inline-block;
+  width: 20px;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  &--ce { color: var(--ce); }
+  &--pe { color: var(--pe); }
+  &--fut { width: auto; color: var(--text-2); }
+}
+.ob-grid td.ob-contract { text-align: right; padding-right: 8px; }
+.ob-grid tbody tr.is-dead .ct-strike b, .ob-grid tbody tr.is-dead .ct-type { color: var(--text-3); }
+
+// Instrument everywhere else: SENSEX  26 NOV  84300 PE
+.ct {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  &__und { color: var(--text); font-weight: 600; }
+  &__exp { color: var(--text-2); font-weight: 400; font-size: 12px; }
+  .ct-strike { justify-content: flex-start; }
+}
+
+
+// =====================================================================================================
+// Soothing and compact. No bold anywhere: emphasis comes from colour and size, never weight. The chrome
+// above each grid is trimmed so more rows fit, and the order book fills the window down to the status bar.
+// =====================================================================================================
+body, body * { font-weight: 400 !important; }
+.ct-strike b, .ob-strike { font-size: 13px; }
+
+// Thinner chrome.
+:root { --chrome-h: 32px; }
+.toolbar { padding: 0 6px; }
+.toolbar .iconbtn { width: 24px; height: 24px; }
+.cmd { height: 24px; }
+.tbar__item { padding: 4px 11px; }
+// The open-window strip repeats the menu bar, and a title-only page heading repeats the active menu item.
+.tbar__windows { display: none; }
+.head:not(:has(.head__actions)):not(:has(p)):not(:has(.head__eyebrow)):not(:has(.count)) { display: none; }
+.content { padding: 4px 6px; gap: 6px; }
+.ob-bar { padding: 2px 6px; }
+.ob-tabs button, .ob-chip { padding: 3px 9px; }
+.ob-foot, .desk-status { padding-top: 2px; padding-bottom: 2px; }
+
+// The order book takes all the height there is.
+.content:has(> .ob) { display: flex; flex-direction: column; height: 100%; }
+.ob { flex: 1 1 auto; min-height: 0; }
+.ob-scroll { flex: 1 1 auto; max-height: none; min-height: 0; }
+.main:has(.ob) { overflow: hidden; }
+
+// Summary tiles: one short band instead of tall cards.
+.metric { min-height: 0; padding: 6px 10px; gap: 2px 8px; }
+.metric__value { font-size: 18px; line-height: 1.2; }
+.metric__detail { margin: 0; line-height: 1.3; }
+.metrics, .kpis, .an-tiles { gap: 6px; }
+.an-tile { padding: 6px 10px; }
+.core__head { min-height: 26px; padding-top: 2px; padding-bottom: 2px; }
+
+// Text one step larger: 14px body and grids, 13px for secondary lines. Rows grow to keep air around it.
+:root { --t-xs: 13px; --t-sm: 14px; --t-md: 14px; --row-h: 25px; --head-h: 26px; }
+body { font-size: 14px; }
+.dt, .ob-grid, .dt td, .ob-grid td, .ob-time, .ob-dim, .ob-grid .mono, .ob-state, .sl, .ct-strike b, .ob-strike,
+.tbar__item, .ob-tabs button, .ob-chip, .btn, .sel, .ob-search, .cmd__input, .side, .state, .pill, .tag,
+.core__head h2, .core__head h3, .head h1, .flow__row .sym, .flow__cell .num { font-size: 14px; }
+.dt th, .ob-grid th, .ob-remark, .ct-type, .ct__exp, .dt .sub, .flow__row .sub, .desk-status, .desk-status b,
+.ob-foot, .ob-foot b, .metric h2, .metric__detail, .core__head p, .toolbar__clock, .flow__cell small, .flow__gap small { font-size: 13px; }
+.metric__value { font-size: 20px; }
+
+// =====================================================================================================
+// VS Code "Dark Modern" layer. Colours are VS Code's own: #1f1f1f editor, #181818 bars and side panels,
+// #2b2b2b borders, #cccccc text, #0078d4 focus blue. Layout follows VS Code too:
+//  - the side menu becomes the activity bar: 48px of icons, a white marker on the active one, a blue badge;
+//  - the menu bar goes away and the open windows become editor tabs with a blue top line on the active tab;
+//  - the status bar is VS Code's: #181818 with a hairline on top.
+// =====================================================================================================
+:root, :root[data-theme='dark'] {
+  --bg: #1f1f1f;
+  --surface: #1f1f1f;
+  --well: #313131;
+  --surface-2: #181818;
+  --surface-3: #2a2d2e;
+  --toolbar-bg: #181818;
+  --toolbar-edge: #2b2b2b;
+  --toolbar-tint: #2a2d2e;
+  --line: #2b2b2b;
+  --line-strong: #3c3c3c;
+  --panel-edge: #2b2b2b;
+  --strip-edge: #2b2b2b;
+  --hair: #2b2b2b;
+  --text: #cccccc;
+  --text-1: #c0c0c0;
+  --text-2: #9d9d9d;
+  --text-3: #868686;
+  --accent: #0078d4;
+  --accent-fill: #0078d4;
+  --accent-ink: #ffffff;
+  --focus-edge: #0078d4;
+  --blue: #4daafc;
+  --red: #f48771;
+  --amber: #cca700;
+  --green: #89d185;
+  --wash: #2a2d2e;
+  --wash-2: #37373d;
+
+  --sidebar-bg: #181818;
+  --sidebar-text: #ffffff;
+  --sidebar-muted: #868686;
+  --sidebar-edge: #2b2b2b;
+
+  --grid-bg: #1f1f1f;
+  --grid-head: #252526;
+  --grid-head-text: #bbbbbb;
+  --grid-line: #2b2b2b;
+  --row-hover: #2a2d2e;
+  --row-pick: #04395e;
+  --buy: #4daafc;
+  --sell: #f48771;
+  --buy-row: #1b2733;
+  --buy-row-hover: #20303e;
+  --sell-row: #2e2321;
+  --sell-row-hover: #372a27;
+  --nosl-row: #3d2020;
+  --nosl-cell: #7a2a2a;
+  --nosl-ink: #f3dada;
+  // Syntax colours from the same theme: types in teal, strings in orange.
+  --ce: #4ec9b0;
+  --pe: #ce9178;
+}
+:root[data-theme='dark'], :root:not([data-theme]) {
+  scrollbar-color: rgb(121 121 121 / 40%) transparent;
+  ::selection { background: #264f78; color: inherit; }
+}
+
+// Title bar
+.toolbar { background: #181818; border-bottom: 1px solid var(--line); }
+.cmd { background: #2a2a2a; box-shadow: inset 0 0 0 1px #3c3c3c; border-radius: 6px !important; }
+.cmd:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
+.cmd__list { background: #222222; border: 1px solid #454545; border-radius: 6px !important; box-shadow: 0 8px 24px rgb(0 0 0 / 50%); }
+.cmd__item[aria-selected='true'] { background: #04395e; }
+.feed { border: 0; padding: 2px 8px; background: #0078d4; color: #fff; i { background: #fff; } }
+.feed--connecting, .feed--down { background: #6c4f00; color: #fff; }
+
+// Activity bar
+.app { --sidebar-size: 48px; }
+.app > .sidebar {
+  width: 48px;
+  overflow: visible;
+  background: #181818;
+  border-right: 1px solid var(--line);
+  .sidebar__brand { justify-content: center; height: var(--chrome-h); padding: 0; border-bottom: 0; }
+  .desk-brand > div { display: none; }
+  .desk-brand__mark { width: 24px; height: 24px; background: transparent; color: #cccccc; svg { width: 20px; height: 20px; } }
+  .sidebar__nav { gap: 0; padding: 4px 0; overflow: visible; }
+  .sidebar__group { gap: 0; }
+  .sidebar__group + .sidebar__group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .sidebar__label { display: none; }
+  .sidebar__item {
+    position: relative;
+    justify-content: center;
+    width: 48px;
+    height: 46px;
+    min-height: 46px;
+    padding: 0;
+    background: transparent;
+    color: #868686;
+    box-shadow: none;
+    svg { width: 22px; height: 22px; }
+    > span:not(.sidebar__count) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    &:hover { background: transparent; color: #ffffff; }
+    &[aria-current='page'] { background: transparent; color: #ffffff; box-shadow: inset 2px 0 0 #ffffff; svg { color: #ffffff; } }
+  }
+  .sidebar__count {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    min-width: 16px;
+    height: 16px;
+    margin: 0;
+    padding: 0 4px;
+    border-radius: 8px !important;
+    background: #0078d4;
+    color: #fff;
+    font-size: 10px !important;
+    line-height: 16px;
+    text-align: center;
+  }
+  .sidebar__profile { flex-direction: column; gap: 6px; padding: 8px 0; border-top: 0; }
+  .sidebar__identity { display: none; }
+  .sidebar__avatar { width: 26px; height: 26px; border-radius: 50% !important; background: #2a2d2e; border: 0; color: #cccccc; font-size: 12px; }
+  .iconbtn { color: #868686; &:hover { background: transparent; color: #fff; } }
+}
+
+// Menu bar off, open windows as editor tabs.
+.tbar { background: #181818; border-bottom: 1px solid var(--line); }
+.tbar__menu { display: none; }
+.tbar__windows { display: flex; gap: 0; height: 35px; padding: 0; overflow-x: auto; background: #181818; }
+.tbar__win {
+  align-items: center;
+  height: 35px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: #181818;
+  color: #9d9d9d;
+  button { height: 100%; padding: 0 4px 0 12px; font-size: 13px; }
+  .tbar__x { padding: 0 8px 0 4px; visibility: hidden; color: #cccccc; }
+  &:hover .tbar__x { visibility: visible; }
+  &:hover { color: #cccccc; }
+  &[data-active='true'] {
+    background: #1f1f1f;
+    color: #ffffff;
+    box-shadow: inset 0 1px 0 #0078d4;
+    .tbar__x { visibility: visible; }
+  }
+}
+
+// Status bar
+.desk-status {
+  background: #181818;
+  border-top: 1px solid var(--line);
+  color: #cccccc;
+  font-size: 12px;
+  > span { border-right: 0; padding: 0 10px; }
+  b { color: #cccccc; }
+}
+
+// Panels and controls
+.core, .tray { background: #1f1f1f; border-color: var(--line); }
+.core__head, .ob-bar, .ob-foot { background: #181818; }
+.btn { background: #313131; border-color: #3c3c3c; color: #cccccc; border-radius: 2px !important; &:hover { background: #3c3c3c; } }
+.btn--primary { background: #0078d4; border-color: #0078d4; color: #fff; &:hover { background: #026ec1; } }
+.sel, select.sel, .search, .ob-search, .ob-filters .sel, .ob-filters .btn, input[type='text'], input[type='search'] {
+  background: #313131;
+  border-color: #3c3c3c;
+  color: #cccccc;
+  border-radius: 2px !important;
+}
+input:focus-visible, select:focus-visible, .search:focus-within { outline: 1px solid #0078d4; outline-offset: -1px; }
+.ob-tabs button[aria-selected='true'], .ob-chip[aria-pressed='true'],
+.ob-chip--executed[aria-pressed='true'], .ob-chip--rejected[aria-pressed='true'], .ob-chip--pending[aria-pressed='true'] {
+  background: transparent;
+  color: #e7e7e7;
+  box-shadow: inset 0 -1px 0 #e7e7e7;
+}
+.ob-tabs button, .ob-chip { color: #9d9d9d; &:hover { background: transparent; color: #e7e7e7; } }
+.metric, .an-tile, .an-panel { background: #1f1f1f; }
+
+// =====================================================================================================
+// Many clients at once
+// =====================================================================================================
+// Account books: compact client boards, as many across as fit (three on a 1600px screen).
+.boards__grid { grid-template-columns: repeat(auto-fill, minmax(min(31rem, 100%), 1fr)) !important; gap: 6px; }
+.boards__grid > :last-child:nth-child(odd) { grid-column: auto; }
+.boards__bar { padding: 4px 8px; gap: 6px 12px; background: #181818; border-color: var(--line); }
+.cboard { border: 1px solid var(--line); background: #1f1f1f; }
+.cboard__head { gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--line); background: #181818;
+  h2 { font-size: 14px; color: var(--text); }
+  small { font-size: 12px; color: var(--text-2); }
+  .avatar { width: 26px; height: 26px; font-size: 11px; }
+}
+.cboard__search { max-width: 11rem; height: 24px; }
+.cboard__body { gap: 0; padding: 0; }
+.acct { border: 0; border-top: 1px solid var(--line); background: transparent; }
+.acct:first-child { border-top: 0; }
+.acct__head { gap: 8px; padding: 4px 8px; background: #1f1f1f; font-size: 13px;
+  .brk { width: 20px; height: 20px; font-size: 11px; }
+  .acct__name b { font-size: 13px; color: var(--text); }
+  .acct__name small { font-size: 12px; color: var(--text-2); }
+}
+.acct__figs { gap: 10px; font-size: 13px; color: var(--text-2); }
+.acct__col { min-width: 0; }
+.acct__scroll { max-height: 236px; overflow: auto; }
+.acct__none { margin: 0; padding: 6px 10px; color: var(--text-3); font-size: 13px; }
+.acct__notice { margin: 0; padding: 4px 10px; color: var(--amber); font-size: 13px; }
+.dt--legs1 {
+  td, th { height: 24px; }
+  td.ins { width: 100%; }
+  .qty--short { color: var(--sell); }
+  .qty--long { color: var(--buy); }
+  tr.sev-red td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+  tr.sev-amber td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
+  .pill svg { width: 13px; height: 13px; }
+}
+
+// Grids everywhere: secondary detail sits on the same line as the main value, so each row is one line
+// and twice as many fit on screen. Hover a row for the full symbol.
+.dt td .sym, .dt td .sub { display: inline; }
+.dt td .sub { margin: 0 0 0 7px; }
+.dt td:has(.sub) { height: var(--row-h); padding-top: 0; padding-bottom: 0; }
+.ob-client { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
+
+// Board headers stay on one line: the board-level search goes (the bar above searches every client),
+// a healthy connection shows as its icon alone, and the figures truncate before they wrap.
+.cboard__search { display: none; }
+.cboard__head { flex-wrap: nowrap; }
+.cboard__who { flex: 1 1 auto; min-width: 0; h2, small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+.cboard__head .badge { flex: none; white-space: nowrap; font-size: 12px; }
+.acct__head { flex-wrap: nowrap; white-space: nowrap; }
+.acct__head .pill--green { font-size: 0 !important; gap: 0; svg { width: 14px; height: 14px; } }
+.acct__figs { flex: 1 1 auto; justify-content: flex-end; min-width: 0; overflow: hidden; flex-wrap: nowrap; > * { flex: none; } }
+.acct__name { display: inline-flex; flex-direction: row; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; flex: 0 1 auto; small { overflow: hidden; text-overflow: ellipsis; } }
+.acct__figs { flex: 0 0 auto; margin-left: auto; overflow: visible; }

@@ -4,6 +4,8 @@ import { KIND_LABEL, OPEN_STATES, STATE_LABEL } from '../components/bookParts';
 import { BROKER_NAME, fmtClock, fmtDuration, fmtInt, fmtPrice, fmtRupee } from '../format';
 import { usePolled } from '../hooks';
 import { buildFlow } from './Flow';
+import { parseContract, type Contract } from '../contract';
+import { Strike } from '../components/Contract';
 import type { Account, Order, StateView, Trade } from '../types';
 
 interface Props {
@@ -13,7 +15,7 @@ interface Props {
 }
 
 type Book = 'orders' | 'trades';
-type Status = 'all' | 'pending' | 'executed' | 'rejected' | 'cancelled';
+type Status = 'all' | 'pending' | 'executed' | 'rejected' | 'cancelled' | 'nosl';
 
 
 interface Col {
@@ -25,15 +27,39 @@ interface Col {
   title?: (o: Row) => string | undefined;
 }
 
+/** Where a row stands on stop-loss: the one question the desk asks of every order. */
+type Sl = 'placed' | 'hit' | 'missing' | 'closed' | 'stop' | 'na';
+const SL_TEXT: Record<Sl, string> = { placed: 'SL placed', hit: 'SL hit', missing: 'NO SL', closed: 'Closed', stop: 'SL order', na: '' };
+const SL_TITLE: Record<Sl, string> = {
+  placed: 'A stop-loss order is working for this entry',
+  hit: 'The stop-loss for this entry has executed',
+  missing: 'Filled and still open, with no working stop-loss',
+  closed: 'Filled, but the position is already closed, so no stop is owed',
+  stop: 'This order is itself a stop-loss',
+  na: '',
+};
+const STOP_KINDS = new Set(['SL_LIMIT', 'SL_MARKET', 'GTT_SL']);
+
+const SideTag = ({ side, long }: { side: 'BUY' | 'SELL'; long?: boolean }) => (
+  <span className={`bs bs--${side === 'BUY' ? 'buy' : 'sell'}`}>{long ? side : side === 'BUY' ? 'B' : 'S'}</span>
+);
+const OptTag = ({ kind }: { kind: string | null }) => (kind ? <i className={`ct-type ct-type--${kind.toLowerCase()}`}>{kind}</i> : null);
+
 const COLS: Col[] = [
-  { key: 'time', label: 'Time', cell: (o) => fmtClock(o.order_ts) },
+  { key: 'time', label: 'Time', cell: (o) => fmtClock(o.order_ts), cls: () => 'ob-time' },
   { key: 'orderNo', label: 'Order no.', cell: (o) => o.broker_order_id, cls: () => 'mono' },
-  { key: 'client', label: 'Client', cell: (o) => o.account.client_id },
+  { key: 'client', label: 'Client', cell: (o) => o.cname, title: (o) => o.account.client_id, cls: () => 'ob-client' },
   { key: 'broker', label: 'Broker', cell: (o) => BROKER_NAME[o.account.broker] },
-  { key: 'exch', label: 'Exch', cell: (o) => o.exchange },
+  { key: 'exch', label: 'Exch', cell: (o) => o.exchange, cls: () => 'ob-dim' },
+  { key: 'side', label: 'B/S', cell: (o) => <SideTag side={o.side} long />, cls: () => 'ob-side' },
+  { key: 'buysell', label: 'Buy/Sell', cell: (o) => <SideTag side={o.side} long />, cls: () => 'ob-side' },
   { key: 'symbol', label: 'Symbol', cell: (o) => o.symbol, cls: () => 'ob-sym' },
-  { key: 'side', label: 'B/S', cell: (o) => (o.side === 'BUY' ? 'B' : 'S'), cls: () => 'ob-side' },
-  { key: 'buysell', label: 'Buy/Sell', cell: (o) => (o.side === 'BUY' ? 'Buy' : 'Sell'), cls: () => 'ob-side' },
+  { key: 'und', label: 'Instrument', cell: (o) => o.c.underlying, cls: () => 'ob-sym' },
+  { key: 'expiry', label: 'Expiry', cell: (o) => o.c.expiry || '–', cls: () => 'ob-dim' },
+  { key: 'strike', label: 'Strike', num: true, cell: (o) => o.c.strike ?? '–', cls: () => 'num ob-strike' },
+  { key: 'opt', label: 'CE/PE', cell: (o) => <OptTag kind={o.c.kind} />, cls: () => 'ob-opt' },
+  { key: 'contract', label: 'Strike', num: true, cell: (o) => <Strike strike={o.c.strike} kind={o.c.kind} />, cls: () => 'num ob-contract' },
+  { key: 'sl', label: 'Stop-loss', cell: (o) => (o.sl === 'na' ? '' : <span className={`sl sl--${o.sl}`}>{SL_TEXT[o.sl]}</span>), title: (o) => SL_TITLE[o.sl] || undefined },
   { key: 'product', label: 'Product', cell: (o) => o.product.slice(0, 4) },
   { key: 'type', label: 'Type', cell: (o) => KIND_LABEL[o.kind] ?? o.kind },
   { key: 'qty', label: 'Qty', num: true, cell: (o) => fmtInt(o.qty) },
@@ -43,7 +69,7 @@ const COLS: Col[] = [
   { key: 'trigger', label: 'Trigger', num: true, cell: (o) => (o.trigger_price != null ? fmtPrice(o.trigger_price) : '–') },
   { key: 'value', label: 'Value', num: true, cell: (o) => fmtRupee(o.qty * o.price) },
   { key: 'status', label: 'Status', cell: (o) => <span className={`ob-state ob-state--${statusOf(o)}`}>{STATE_LABEL[o.state] ?? o.status_raw}</span> },
-  { key: 'slIn', label: 'SL in', num: true, cell: (o) => (o.slGap !== null ? fmtDuration(o.slGap) : o.hasStop ? 'in' : '–') },
+  { key: 'slIn', label: 'SL in', num: true, cell: (o) => (o.slGap !== null ? fmtDuration(o.slGap) : o.hasStop ? 'in' : '–'), cls: () => 'num ob-dim' },
   { key: 'remark', label: 'Remark', cell: (o) => o.reject_reason ?? (OPEN_STATES.has(o.state) ? o.status_raw : ''), cls: () => 'ob-remark', title: (o) => o.reject_reason ?? o.status_raw },
 ];
 const COL_BY_KEY = new Map(COLS.map((c) => [c.key, c]));
@@ -53,17 +79,18 @@ const COL_BY_KEY = new Map(COLS.map((c) => [c.key, c]));
  * a screenshot, so adjust any of them with the Columns menu; the choice is remembered.
  */
 const PRESETS: Record<string, { label: string; keys: string[] }> = {
-  desk: { label: 'RMS desk', keys: ['time', 'orderNo', 'client', 'exch', 'symbol', 'side', 'product', 'type', 'qty', 'traded', 'pending', 'price', 'trigger', 'status', 'slIn', 'remark'] },
+  desk: { label: 'RMS desk', keys: ['time', 'client', 'side', 'und', 'expiry', 'contract', 'sl', 'slIn', 'type', 'qty', 'traded', 'price', 'trigger', 'status', 'product', 'orderNo', 'remark'] },
   nest: { label: 'NEST', keys: ['exch', 'symbol', 'buysell', 'product', 'type', 'qty', 'price', 'trigger', 'traded', 'pending', 'status', 'orderNo', 'time', 'remark'] },
   odin: { label: 'ODIN', keys: ['time', 'orderNo', 'client', 'symbol', 'buysell', 'qty', 'price', 'trigger', 'traded', 'pending', 'status', 'product', 'type'] },
   next: { label: 'NEXT', keys: ['symbol', 'buysell', 'qty', 'traded', 'price', 'status', 'time', 'orderNo', 'product', 'type', 'remark'] },
 };
-const COLS_KEY = 'slg.ob.cols';
+// v3: strike and CE/PE share one column in the desk layout.
+const COLS_KEY = 'slg.ob.cols.v3';
 
-type Row = Order & { account: Account; slGap: number | null; hasStop: boolean };
-type TradeRow = Trade & { account: Account };
+type Row = Order & { account: Account; cname: string; slGap: number | null; hasStop: boolean; sl: Sl; c: Contract };
+type TradeRow = Trade & { account: Account; cname: string; c: Contract };
 
-const statusOf = (o: Order): Exclude<Status, 'all'> =>
+const statusOf = (o: Order): Exclude<Status, 'all' | 'nosl'> =>
   o.state === 'COMPLETE' ? 'executed' : o.state === 'REJECTED' ? 'rejected' : o.state === 'CANCELLED' ? 'cancelled' : 'pending';
 
 const STATUS_TABS: [Status, string][] = [
@@ -72,6 +99,7 @@ const STATUS_TABS: [Status, string][] = [
   ['executed', 'Executed'],
   ['rejected', 'Rejected'],
   ['cancelled', 'Cancelled'],
+  ['nosl', 'No SL'],
 ];
 
 /** The order book and trade book in the dense grid layout of a broker trading terminal (NEST, ODIN, NEXT). */
@@ -128,15 +156,27 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
   const { data, error, loading } = usePolled(
     async (signal) => {
       const books = await Promise.all(view.accounts.map(async (a) => ({ a, b: await fetchBook(token, a.account_id, signal) })));
+      const names = new Map(view.overview.map((c) => [c.client_id, c.name]));
       const orders: Row[] = [];
       const trades: TradeRow[] = [];
       for (const { a, b } of books) {
         const flow = new Map(buildFlow(a.account_id, b).map((r) => [r.entry.broker_order_id, r]));
+        // Positions still open, by instrument and the side that opened them.
+        const open = new Set(b.legs.filter((l) => l.net_qty !== 0).map((l) => `${l.exchange}|${l.symbol}|${l.product}|${l.net_qty > 0 ? 'BUY' : 'SELL'}`));
         for (const o of b.orders) {
           const f = flow.get(o.broker_order_id);
-          orders.push({ ...o, account: a, slGap: f?.stop && f.gapSecs !== null && f.gapSecs >= 0 ? f.gapSecs : null, hasStop: !!f?.stop });
+          const isOpen = open.has(`${o.exchange}|${o.symbol}|${o.product}|${o.side}`);
+          const stop = f?.stop && f.stop.state !== 'CANCELLED' ? f.stop : null;
+          const sl: Sl = STOP_KINDS.has(o.kind)
+            ? 'stop'
+            : !f
+              ? 'na'
+              : stop
+                ? stop.state === 'COMPLETE' ? 'hit' : 'placed'
+                : isOpen ? 'missing' : 'closed';
+          orders.push({ ...o, account: a, slGap: f?.stop && f.gapSecs !== null && f.gapSecs >= 0 ? f.gapSecs : null, hasStop: !!f?.stop, sl, c: parseContract(o.symbol, a.broker), cname: names.get(a.client_id) ?? a.client_id });
         }
-        for (const t of b.trades) trades.push({ ...t, account: a });
+        for (const t of b.trades) trades.push({ ...t, account: a, c: parseContract(t.symbol, a.broker), cname: names.get(a.client_id) ?? a.client_id });
       }
       return { orders, trades };
     },
@@ -147,16 +187,19 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
 
   const needle = q.trim().toLowerCase();
   const inScope = <T extends { account: Account; symbol: string; side: 'BUY' | 'SELL' }>(r: T) =>
-    (account === 'ALL' || r.account.account_id === account) && (side === 'ALL' || r.side === side) && (!needle || `${r.symbol} ${r.account.client_id}`.toLowerCase().includes(needle));
+    (account === 'ALL' || r.account.account_id === account) && (side === 'ALL' || r.side === side) && (!needle || `${r.symbol} ${r.account.client_id} ${(r as { cname?: string }).cname ?? ''}`.toLowerCase().includes(needle));
 
   const orders = useMemo(() => (data?.orders ?? []).filter(inScope).sort((x, y) => y.order_ts.localeCompare(x.order_ts)), [data, account, side, needle]); // eslint-disable-line react-hooks/exhaustive-deps
   const trades = useMemo(() => (data?.trades ?? []).filter(inScope).sort((x, y) => y.fill_ts.localeCompare(x.fill_ts)), [data, account, side, needle]); // eslint-disable-line react-hooks/exhaustive-deps
   const counts = useMemo(() => {
-    const c = { all: orders.length, pending: 0, executed: 0, rejected: 0, cancelled: 0 };
-    for (const o of orders) c[statusOf(o)] += 1;
+    const c = { all: orders.length, pending: 0, executed: 0, rejected: 0, cancelled: 0, nosl: 0 };
+    for (const o of orders) {
+      c[statusOf(o)] += 1;
+      if (o.sl === 'missing') c.nosl += 1;
+    }
     return c;
   }, [orders]);
-  const shown = status === 'all' ? orders : orders.filter((o) => statusOf(o) === status);
+  const shown = status === 'all' ? orders : status === 'nosl' ? orders.filter((o) => o.sl === 'missing') : orders.filter((o) => statusOf(o) === status);
   const tradedValue = trades.reduce((s, t) => s + t.qty * t.price, 0);
 
   // Arrow keys move the highlighted row, as in a terminal grid.
@@ -189,7 +232,7 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
         {book === 'orders' && (
           <div className="ob-status" role="group" aria-label="Order status">
             {STATUS_TABS.map(([id, label]) => (
-              <button key={id} type="button" className={`ob-chip ob-chip--${id}`} aria-pressed={status === id} onClick={() => setStatus(id)}>
+              <button key={id} type="button" className={`ob-chip ob-chip--${id}${id === 'nosl' && counts.nosl > 0 ? ' is-alert' : ''}`} aria-pressed={status === id} onClick={() => setStatus(id)}>
                 {label} <i>{counts[id]}</i>
               </button>
             ))}
@@ -198,7 +241,7 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
         <div className="ob-filters">
           <select className="sel" aria-label="Account" value={account} onChange={(e) => setAccount(e.target.value)}>
             <option value="ALL">All accounts</option>
-            {view.accounts.map((a) => <option key={a.account_id} value={a.account_id}>{a.client_id} · {BROKER_NAME[a.broker]}</option>)}
+            {view.accounts.map((a) => <option key={a.account_id} value={a.account_id}>{view.overview.find((c) => c.client_id === a.client_id)?.name ?? a.client_id} · {BROKER_NAME[a.broker]}</option>)}
           </select>
           <select className="sel" aria-label="Buy or sell" value={side} onChange={(e) => setSide(e.target.value as 'ALL' | 'BUY' | 'SELL')}>
             <option value="ALL">Buy and sell</option>
@@ -238,7 +281,7 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
               {shown.map((o) => {
                 const k = `${o.account.account_id}:${o.broker_order_id}`;
                 return (
-                  <tr key={k} data-k={k} className={`${o.side === 'BUY' ? 'is-buy' : 'is-sell'}${picked === k ? ' is-picked' : ''}`} onClick={() => setPicked(k)}>
+                  <tr key={k} data-k={k} className={`${o.side === 'BUY' ? 'is-buy' : 'is-sell'}${o.sl === 'missing' ? ' is-nosl' : ''}${statusOf(o) === 'cancelled' || statusOf(o) === 'rejected' ? ' is-dead' : ''}${picked === k ? ' is-picked' : ''}`} onClick={() => setPicked(k)}>
                     {cols.map((c) => <td key={c.key} className={c.cls?.(o)} title={c.title?.(o)}>{c.cell(o)}</td>)}
                   </tr>
                 );
@@ -249,8 +292,8 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
           <table className="ob-grid">
             <thead>
               <tr>
-                <th>Time</th><th>Trade no.</th><th>Order no.</th><th>Client</th><th>Exch</th><th>Symbol</th><th>B/S</th><th>Product</th>
-                <th className="num">Qty</th><th className="num">Price</th><th className="num">Value</th>
+                <th>Time</th><th>Client</th><th>B/S</th><th>Instrument</th><th>Expiry</th><th className="num">Strike</th><th>Product</th>
+                <th className="num">Qty</th><th className="num">Price</th><th className="num">Value</th><th>Trade no.</th><th>Order no.</th>
               </tr>
             </thead>
             <tbody>
@@ -258,17 +301,18 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
                 const k = `${t.account.account_id}:${t.trade_id}`;
                 return (
                   <tr key={k} data-k={k} className={`${t.side === 'BUY' ? 'is-buy' : 'is-sell'}${picked === k ? ' is-picked' : ''}`} onClick={() => setPicked(k)}>
-                    <td>{fmtClock(t.fill_ts)}</td>
-                    <td className="mono">{t.trade_id}</td>
-                    <td className="mono">{t.broker_order_id}</td>
-                    <td title={BROKER_NAME[t.account.broker]}>{t.account.client_id}</td>
-                    <td>{t.exchange}</td>
-                    <td className="ob-sym">{t.symbol}</td>
-                    <td className="ob-side">{t.side === 'BUY' ? 'B' : 'S'}</td>
-                    <td>{t.product.slice(0, 4)}</td>
+                    <td className="ob-time">{fmtClock(t.fill_ts)}</td>
+                    <td className="ob-client" title={`${t.account.client_id} · ${BROKER_NAME[t.account.broker]}`}>{t.cname}</td>
+                    <td className="ob-side"><SideTag side={t.side} long /></td>
+                    <td className="ob-sym" title={t.symbol}>{t.c.underlying}</td>
+                    <td className="ob-dim">{t.c.expiry || '–'}</td>
+                    <td className="num ob-contract"><Strike strike={t.c.strike} kind={t.c.kind} /></td>
+                    <td className="ob-dim">{t.product.slice(0, 4)}</td>
                     <td className="num">{fmtInt(t.qty)}</td>
                     <td className="num">{fmtPrice(t.price)}</td>
                     <td className="num">{fmtRupee(t.qty * t.price)}</td>
+                    <td className="mono">{t.trade_id}</td>
+                    <td className="mono">{t.broker_order_id}</td>
                   </tr>
                 );
               })}
@@ -284,6 +328,7 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
         <span>Executed <b className="num">{counts.executed}</b></span>
         <span>Rejected <b className="num">{counts.rejected}</b></span>
         <span>Cancelled <b className="num">{counts.cancelled}</b></span>
+        <span className={counts.nosl > 0 ? 'ob-foot__alert' : undefined}>Open without SL <b className="num">{counts.nosl}</b></span>
         <span className="ob-foot__end">Trades <b className="num">{trades.length}</b> · Traded value <b className="num">{fmtRupee(tradedValue)}</b></span>
       </footer>
     </section>

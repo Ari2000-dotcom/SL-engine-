@@ -21,8 +21,8 @@ import type { Leg, Session } from './types';
 
 const PAGES: Page[] = ['overview', 'book', 'flow', 'orders', 'analysis', 'legs', 'clients', 'incidents', 'accounts', 'risk'];
 const MOBILE_NAV = '(max-width: 760px)';
-// The terminal layout keeps the side menu closed on desktop; it is still there from the toolbar button.
-const SIDEBAR_PREF = 'slg.sidebar2';
+// On desktop the side menu is a VS Code style activity bar (icons only), open unless the user hid it.
+const SIDEBAR_PREF = 'slg.activitybar';
 
 function pageFromHash(): Page {
   const h = location.hash.replace('#', '').split('/')[0] as Page;
@@ -61,7 +61,7 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() => {
     try {
-      return localStorage.getItem(SIDEBAR_PREF) === 'open';
+      return localStorage.getItem(SIDEBAR_PREF) !== 'closed';
     } catch {
       return true;
     }

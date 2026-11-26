@@ -14,6 +14,7 @@ import { BROKER_NAME, fmtAgo, fmtClock, fmtInt, fmtPrice, fmtRupee } from '../fo
 import { useDebounced, usePolled } from '../hooks';
 import { Search } from '../icons';
 import type { Account, Leg, Order, StateView, Trade } from '../types';
+import { ContractLabel } from '../components/Contract';
 
 interface Props {
   view: StateView;
@@ -95,7 +96,7 @@ function TradesTable({ rows }: { rows: Trade[] }) {
                 {fmtClock(t.fill_ts)}
               </td>
               <td>
-                <span className="sym">{t.symbol}</span>
+                <span className="sym"><ContractLabel symbol={t.symbol} /></span>
                 <span className="sub">
                   {t.exchange} · {t.product.toLowerCase()}
                 </span>
@@ -145,7 +146,7 @@ function PositionsTable({ legs, onOpen, selected }: { legs: Leg[]; onOpen: OpenL
                   <StatusPill status={l.status} />
                 </td>
                 <td>
-                  <span className="sym">{l.symbol}</span>
+                  <span className="sym"><ContractLabel symbol={l.symbol} /></span>
                   <span className="sub">
                     {l.exchange} · {l.product.toLowerCase()}
                   </span>
@@ -325,7 +326,8 @@ export function Book({ view, now, look, token, onAuthLost, onOpen, selected, onA
   );
 
   if (mode === 'four') {
-    const PAGE = 4;
+    // Compact boards sit three across on a desktop screen, so a page holds a dozen clients.
+    const PAGE = 12;
     const pages = Math.max(1, Math.ceil(rail.groups.length / PAGE));
     const pg = Math.min(page, pages - 1);
     const slice = rail.groups.slice(pg * PAGE, pg * PAGE + PAGE);
