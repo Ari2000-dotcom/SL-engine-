@@ -1,3 +1,5 @@
+import { AlertTriangle, Layers, ListOrdered, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react';
+import { Tile } from './Analysis';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { fetchBook } from '../api';
 import SegmentedControl from '../components/arc/segmented-control/segmented-control';
@@ -12,6 +14,7 @@ import { BROKER_NAME, fmtAgo, fmtClock, fmtInt, fmtPrice, fmtRupee } from '../fo
 import { useDebounced, usePolled } from '../hooks';
 import { Search } from '../icons';
 import type { Account, Leg, Order, StateView, Trade } from '../types';
+import { ContractLabel } from '../components/Contract';
 
 interface Props {
   view: StateView;
@@ -41,7 +44,7 @@ function OrdersTable({ rows }: { rows: Order[] }) {
         </thead>
         <tbody>
           {rows.map((o) => (
-            <tr key={o.broker_order_id} className={o.state === 'REJECTED' ? 'sev-red' : ''}>
+            <tr key={o.broker_order_id} className={o.state === 'REJECTED' ? 'is-rejected' : ''}>
               <td>
                 <span className="sym" title={o.symbol}>{o.symbol}</span>
                 <span className="sub">
@@ -93,7 +96,7 @@ function TradesTable({ rows }: { rows: Trade[] }) {
                 {fmtClock(t.fill_ts)}
               </td>
               <td>
-                <span className="sym">{t.symbol}</span>
+                <span className="sym"><ContractLabel symbol={t.symbol} /></span>
                 <span className="sub">
                   {t.exchange} · {t.product.toLowerCase()}
                 </span>
@@ -143,7 +146,7 @@ function PositionsTable({ legs, onOpen, selected }: { legs: Leg[]; onOpen: OpenL
                   <StatusPill status={l.status} />
                 </td>
                 <td>
-                  <span className="sym">{l.symbol}</span>
+                  <span className="sym"><ContractLabel symbol={l.symbol} /></span>
                   <span className="sub">
                     {l.exchange} · {l.product.toLowerCase()}
                   </span>
@@ -323,7 +326,8 @@ export function Book({ view, now, look, token, onAuthLost, onOpen, selected, onA
   );
 
   if (mode === 'four') {
-    const PAGE = 4;
+    // Compact boards sit three across on a desktop screen, so a page holds a dozen clients.
+    const PAGE = 12;
     const pages = Math.max(1, Math.ceil(rail.groups.length / PAGE));
     const pg = Math.min(page, pages - 1);
     const slice = rail.groups.slice(pg * PAGE, pg * PAGE + PAGE);
@@ -335,7 +339,7 @@ export function Book({ view, now, look, token, onAuthLost, onOpen, selected, onA
             <Search size={16} aria-hidden="true" />
             <input aria-label="Find a client or account" placeholder="Find client or account" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
-          <Switch label="Needs attention only" checked={onlyProblems} onCheckedChange={setOnlyProblems} />
+          <Switch label="Problems only" checked={onlyProblems} onCheckedChange={setOnlyProblems} />
           <span className="rail-count">
             {rail.groups.length} of {view.overview.length} clients · {shown} accounts
           </span>
@@ -379,7 +383,7 @@ export function Book({ view, now, look, token, onAuthLost, onOpen, selected, onA
               <Search size={16} aria-hidden="true" />
               <input aria-label="Find a client or account" placeholder="Find client or account" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
-            <Switch label="Needs attention only" checked={onlyProblems} onCheckedChange={setOnlyProblems} />
+            <Switch label="Problems only" checked={onlyProblems} onCheckedChange={setOnlyProblems} />
             <span className="rail-count">
               {rail.groups.length} of {view.overview.length} clients · {shown} accounts
             </span>
@@ -408,7 +412,7 @@ export function Book({ view, now, look, token, onAuthLost, onOpen, selected, onA
                       </span>
                       <span className="rail-item__text">
                         <b>{BROKER_NAME[a.broker]}</b>
-                        <small>{a.account_id}</small>
+                        {a.label && a.label !== BROKER_NAME[a.broker] && a.label !== a.account_id && <small>{a.label}</small>}
                       </span>
                       {a.status === 'FAILED' ? (
                         <span className="badge badge--down">Down</span>
@@ -439,20 +443,12 @@ export function Book({ view, now, look, token, onAuthLost, onOpen, selected, onA
                 <div><dt>Polls today</dt><dd>{fmtInt(acct.polls)}</dd></div>
               </dl>
             </header>
-            <dl className="stats">
-              <div><dt>Open positions</dt><dd>{fresh ? legs.length : '—'}</dd></div>
-              <div className={bad > 0 ? 'is-bad' : undefined}>
-                <dt>Stops to review</dt>
-                <dd>{fresh ? bad : '—'}{waiting > 0 && <small>{waiting} unverified</small>}</dd>
-              </div>
-              <div><dt>Open orders</dt><dd>{fresh ? openOrders.length : '—'}</dd></div>
-              <div><dt>Executed trades</dt><dd>{fresh ? trades.length : '—'}</dd></div>
-              <div className={pnlTotal > 0 ? 'is-up' : pnlTotal < 0 ? 'is-bad' : undefined}>
-                <dt>Open P&amp;L</dt>
-                <dd>{fresh ? (pnlTotal === 0 ? fmtRupee(0) : fmtSigned(pnlTotal)) : '—'}</dd>
-              </div>
-              <div><dt>Exposure</dt><dd>{fresh ? fmtRupee(exposure) : '—'}</dd></div>
-            </dl>
+            <div className="an-tiles an-tiles--compact">
+              <Tile icon={<Layers size={16} />} tone="blue" label="Open positions" value={fresh ? legs.length : '—'} />
+              <Tile icon={bad > 0 ? <AlertTriangle size={16} /> : <ShieldCheck size={16} />} tone={bad > 0 ? 'red' : 'green'} label="Stops to review" value={fresh ? bad : '—'} hint={waiting > 0 ? `${waiting} unverified` : undefined} />
+              <Tile icon={<ListOrdered size={16} />} tone="amber" label="Open orders" value={fresh ? openOrders.length : '—'} hint={fresh ? `${trades.length} executed trades` : undefined} />
+              <Tile icon={pnlTotal >= 0 ? <TrendingUp size={16} /> : <TrendingDown size={16} />} tone={pnlTotal >= 0 ? 'green' : 'red'} label="Open P&L" value={fresh ? (pnlTotal === 0 ? fmtRupee(0) : fmtSigned(pnlTotal)) : '—'} hint={fresh ? `Exposure ${fmtRupee(exposure)}` : undefined} />
+            </div>
           </section>
 
           {acct.status === 'FAILED' && (

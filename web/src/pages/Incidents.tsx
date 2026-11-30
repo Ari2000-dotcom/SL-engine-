@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { AlertTriangle, BellRing, CheckCircle2, Timer } from 'lucide-react';
+import { Tile } from './Analysis';
+import { fmtDuration } from '../format';
 import { PageHead } from '../components/cards';
 import SegmentedControl from '../components/arc/segmented-control/segmented-control';
 import { Empty, IncidentsTable, type Lookups, type OpenLeg } from '../components/tables';
@@ -49,9 +52,20 @@ export function Incidents({ view, now, look, onAck, ackBusy, onOpen, selected }:
   const active = FILTERS[tab];
   const needsConnection = tab === 'open' && rows.length === 0 && view.accounts.length === 0;
 
+  const critical = open.filter((i) => i.current_status === 'NO_SL' || i.current_status === 'SL_REJECTED' || i.current_status === 'SL_CANCELLED' || i.current_status === 'WRONG_SIDE').length;
+  const fixed = closed.filter((i) => i.resolution === 'SL_PLACED');
+  const avgFix = fixed.length ? fixed.reduce((s, i) => s + i.unprotected_secs, 0) / fixed.length : null;
+  const longest = open.reduce((m, i) => Math.max(m, (now - new Date(i.opened_at).getTime()) / 1000), 0);
+
   return (
     <>
       <PageHead title="Incidents" />
+      <div className="an-tiles">
+        <Tile icon={<AlertTriangle size={18} />} tone={critical ? 'red' : 'green'} label="Open incidents" value={open.length} hint={critical ? `${critical} with no SL` : undefined} />
+        <Tile icon={<BellRing size={18} />} tone={unseen.length ? 'amber' : 'green'} label="To acknowledge" value={unseen.length} hint={open.length ? `oldest ${fmtDuration(longest)}` : undefined} />
+        <Tile icon={<CheckCircle2 size={18} />} tone="green" label="Closed today" value={closed.length} hint={`${fixed.length} stop placed`} />
+        <Tile icon={<Timer size={18} />} tone="blue" label="Avg time to SL" value={avgFix === null ? '—' : fmtDuration(avgFix)} />
+      </div>
       <section className="core incident-results" aria-label="Incident queue">
         <header className="incident-results__toolbar">
           <SegmentedControl
@@ -62,8 +76,8 @@ export function Incidents({ view, now, look, onAck, ackBusy, onOpen, selected }:
           />
           {tab !== 'closed' && rows.length > 0 && (
             <ul className="legend" aria-label="Incident severity">
-              <li><i className="sw sw--red" aria-hidden="true" />Critical</li>
-              <li><i className="sw sw--amber" aria-hidden="true" />Needs review</li>
+              <li><i className="sw sw--red" aria-hidden="true" />No SL</li>
+              <li><i className="sw sw--amber" aria-hidden="true" />Review</li>
             </ul>
           )}
         </header>

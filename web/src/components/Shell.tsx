@@ -2,17 +2,21 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { BROKER_NAME } from '../format';
 import { Tooltip } from './arc/tooltip/tooltip';
 import { ActiveGlide } from './ActiveGlide';
-import { Asleep, Book, Close, ConnectionSignal, Dashboard, Light, Logout, Notification, NotificationOff, Search, Security, Settings, SidePanelClose, SidePanelOpen, Table, WarningAlt } from '../icons';
+import { Asleep, ChartColumn, DataTable, FlowIcon, Folders, Layers, UserMultiple, Close, ConnectionSignal, Dashboard, Light, Logout, Notification, NotificationOff, Search, Security, Settings, SidePanelClose, SidePanelOpen, WarningAlt } from '../icons';
 import type { Link } from '../hooks';
 import type { Account, ClientOverview, Role } from '../types';
 
-export type Page = 'overview' | 'book' | 'legs' | 'incidents' | 'accounts' | 'risk';
+export type Page = 'overview' | 'book' | 'flow' | 'orders' | 'analysis' | 'legs' | 'clients' | 'incidents' | 'accounts' | 'risk';
 
 export const ITEMS: { id: Page; label: string; adminOnly?: boolean }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'book', label: 'Account books' },
-  { id: 'legs', label: 'All open legs' },
+  { id: 'orders', label: 'Order book' },
+  { id: 'flow', label: 'Order flow' },
+  { id: 'analysis', label: 'Analysis' },
+  { id: 'legs', label: 'Open legs' },
   { id: 'incidents', label: 'Incidents' },
+  { id: 'clients', label: 'Clients', adminOnly: true },
   { id: 'accounts', label: 'Connections', adminOnly: true },
   { id: 'risk', label: 'Risk settings', adminOnly: true },
 ];
@@ -163,7 +167,8 @@ export function Command(p: CommandProps) {
   );
 }
 
-const PAGE_ICONS = { overview: Dashboard, book: Book, legs: Table, incidents: WarningAlt, accounts: ConnectionSignal, risk: Settings };
+// Each screen has its own icon, since the activity bar shows icons only.
+const PAGE_ICONS = { overview: Dashboard, book: Folders, orders: DataTable, flow: FlowIcon, analysis: ChartColumn, clients: UserMultiple, legs: Layers, incidents: WarningAlt, accounts: ConnectionSignal, risk: Settings };
 const SIDEBAR_ID = 'desk-sidebar';
 
 interface NavigationProps {
@@ -307,7 +312,7 @@ export function Toolbar({ role, link, now, dark, onToggleDark, sound, onToggleSo
   );
 }
 
-export function StatusBar({ now, lastAt, accounts }: { now: number; lastAt: number; accounts: Account[] }) {
+export function StatusBar({ now, lastAt, accounts, screenAwake }: { now: number; lastAt: number; accounts: Account[]; screenAwake?: boolean }) {
   const reporting = accounts.filter((a) => a.status === 'OK').length;
   const latencies = accounts.flatMap((a) => a.latency_ms == null ? [] : [a.latency_ms]);
   const avg = latencies.length ? Math.round(latencies.reduce((sum, ms) => sum + ms, 0) / latencies.length) : null;
@@ -315,9 +320,11 @@ export function StatusBar({ now, lastAt, accounts }: { now: number; lastAt: numb
 
   return (
     <footer className="desk-status" aria-label="Status bar">
-      <span>Read-only monitoring</span>
       <span>{accounts.length ? <><b>{reporting}/{accounts.length}</b> broker feeds reporting</> : 'No broker accounts'}</span>
       {avg != null && <span>Average latency <b>{avg} ms</b></span>}
+      <span title="The sign-in renews itself while this tab is open, and the screen is kept from sleeping where the browser allows it">
+        Session <b>kept alive</b>{screenAwake ? <> · screen <b>awake</b></> : null}
+      </span>
       <span className="desk-status__updated">{lastAt ? <>Updated <b>{age}s ago</b></> : 'Awaiting data'}</span>
     </footer>
   );

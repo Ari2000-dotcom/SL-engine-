@@ -59,7 +59,7 @@ For frontend work with hot reload, run `cargo run -p sl-server` with `SLG_BIND=1
 | `SLG_POLL_SECS` | `5` | Full poll interval per account |
 | `SLG_ADMIN_PASSWORD` | required | Administrator password |
 | `SLG_ALLOW_REMOTE` | unset | Set to `1` to listen on a non-loopback address (the server has no TLS; put it behind HTTPS) |
-| `SLG_JWT_SECRET` | random per start | Signing key for sessions |
+| `SLG_JWT_SECRET` | `session.key` in the data folder, created on first start | Signing key for sessions. Kept on disk so a restart does not sign the desk out; delete the file to end every session |
 | `SLG_WEB_DIR` | `web/dist` | Built frontend |
 
 ## Tests

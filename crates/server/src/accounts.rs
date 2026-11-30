@@ -82,7 +82,7 @@ fn err(status: StatusCode, msg: &str) -> Response {
 }
 
 /// Trimmed, single-line, bounded. Keys and tokens are short ASCII strings; anything else is a paste mistake.
-fn clean(v: &Option<String>, max: usize) -> Option<String> {
+pub fn clean(v: &Option<String>, max: usize) -> Option<String> {
     let t = v.as_deref()?.trim();
     if t.is_empty() || t.len() > max || t.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return None;
@@ -90,7 +90,7 @@ fn clean(v: &Option<String>, max: usize) -> Option<String> {
     Some(t.to_string())
 }
 
-fn present(v: &Option<String>) -> bool {
+pub fn present(v: &Option<String>) -> bool {
     v.as_deref().is_some_and(|s| !s.trim().is_empty())
 }
 
@@ -143,7 +143,7 @@ fn clean_free(v: &str, max: usize) -> Option<String> {
 }
 
 /// The fields each broker needs, checked and tidied. A mistake here is told to the admin in plain words.
-fn check_extra(broker: Broker, api_secret: &Option<String>, given: &HashMap<String, String>) -> Result<BTreeMap<String, String>, String> {
+pub fn check_extra(broker: Broker, api_secret: &Option<String>, given: &HashMap<String, String>) -> Result<BTreeMap<String, String>, String> {
     let get = |k: &str| given.get(k).map(String::as_str).unwrap_or("");
     let mut out = BTreeMap::new();
     let ident = |k: &str, label: &str, out: &mut BTreeMap<String, String>| -> Result<(), String> {
@@ -199,6 +199,7 @@ pub async fn list(State(s): State<Shared>, user: AuthUser) -> Response {
         .accounts
         .iter()
         .map(|a| {
+            let login = ["client_code", "ucc", "user_id"].iter().map(|k| extra(a, k)).find(|v| !v.is_empty());
             json!({
                 "account_id": a.info.account_id,
                 "client_id": a.info.client_id,
@@ -208,6 +209,8 @@ pub async fn list(State(s): State<Shared>, user: AuthUser) -> Response {
                 "has_token": !a.access_token.is_empty(),
                 "auto_login": is_auto(a),
                 "token_at": a.token_at,
+                // The broker's own login id (Angel client code, Kotak UCC, Kite user id). Not a secret.
+                "login": login,
             })
         })
         .collect();
@@ -380,6 +383,171 @@ pub async fn set_session(State(s): State<Shared>, user: AuthUser, Path(id): Path
         }
         l.ctl.wake.notify_one(); // retry now instead of after the back-off
     }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[derive(Deserialize)]
+pub struct ClientEdit {
+    name: String,
+    group: String,
+}
+
+/// Rename a client or move it to another desk. Only the name and desk change; its accounts stay as they are.
+pub async fn update_client(State(s): State<Shared>, user: AuthUser, Path(id): Path<String>, body: Result<Json<ClientEdit>, JsonRejection>) -> Response {
+    if !user.is_admin() {
+        return err(StatusCode::FORBIDDEN, "Only the administrator can manage clients");
+    }
+    let Ok(Json(req)) = body else { return err(StatusCode::BAD_REQUEST, "The form was incomplete") };
+    let (name, group) = (req.name.trim().to_string(), req.group.trim().to_string());
+    if name.is_empty() || name.chars().count() > 60 || group.is_empty() || group.chars().count() > 40 || name.chars().chain(group.chars()).any(|c| c.is_control()) {
+        return err(StatusCode::BAD_REQUEST, "Give the client a name (up to 60 letters) and a desk (up to 40).");
+    }
+    let mut store = s.store.lock().await;
+    let mut inner = s.inner.write().await;
+    let Some(pos) = inner.clients.iter().position(|c| c.id == id) else { return err(StatusCode::NOT_FOUND, "Client not found") };
+    let mut next = store.data.clone();
+    match next.clients.iter_mut().find(|c| c.id == id) {
+        Some(c) => {
+            c.name = name.clone();
+            c.group = group.clone();
+        }
+        // A client that was set up outside the vault is saved with it now.
+        None => next.clients.push(ClientInfo { id: id.clone(), name: name.clone(), group: group.clone() }),
+    }
+    if let Some(v) = store.vault.as_ref() {
+        if let Err(e) = v.save(&next) {
+            tracing::error!(error = %e, "could not save the account vault");
+            return err(StatusCode::INTERNAL_SERVER_ERROR, "Could not save the change. Check the server's data folder.");
+        }
+    }
+    store.data = next;
+    inner.clients[pos].name = name;
+    inner.clients[pos].group = group;
+    drop(inner);
+    drop(store);
+    let _ = s.notify.send(());
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[derive(Deserialize)]
+pub struct LabelEdit {
+    label: String,
+}
+
+/// Change the name an account is shown under (for example "Angel One (F&O)").
+pub async fn update_label(State(s): State<Shared>, user: AuthUser, Path(id): Path<String>, body: Result<Json<LabelEdit>, JsonRejection>) -> Response {
+    if !user.is_admin() {
+        return err(StatusCode::FORBIDDEN, "Only the administrator can manage accounts");
+    }
+    let Ok(Json(req)) = body else { return err(StatusCode::BAD_REQUEST, "The form was incomplete") };
+    let label = req.label.trim().to_string();
+    if label.is_empty() || label.chars().count() > 40 || label.chars().any(|c| c.is_control()) {
+        return err(StatusCode::BAD_REQUEST, "Give the account a name of up to 40 letters.");
+    }
+    let mut store = s.store.lock().await;
+    let Some(pos) = store.data.accounts.iter().position(|a| a.info.account_id == id) else { return err(StatusCode::NOT_FOUND, "Account not found") };
+    let mut next = store.data.clone();
+    next.accounts[pos].info.label = label.clone();
+    if let Err(e) = store.vault.as_ref().map(|v| v.save(&next)).unwrap_or(Ok(())) {
+        tracing::error!(error = %e, "could not save the account vault");
+        return err(StatusCode::INTERNAL_SERVER_ERROR, "Could not save the change. Check the server's data folder.");
+    }
+    store.data = next;
+    drop(store);
+    let mut inner = s.inner.write().await;
+    if let Some(h) = inner.health.iter_mut().find(|h| h.info.account_id == id) {
+        h.info.label = label;
+    }
+    drop(inner);
+    let _ = s.notify.send(());
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[derive(Deserialize)]
+pub struct MoveReq {
+    client_id: Option<String>,
+    new_client: Option<NewClient>,
+}
+
+/// Move an account to another client, or to a new client made for it. Used when two people's logins
+/// were added under one client by mistake. The account keeps its id, keys and incidents; its poller is
+/// restarted so new readings carry the new client.
+pub async fn move_account(State(s): State<Shared>, user: AuthUser, Path(id): Path<String>, body: Result<Json<MoveReq>, JsonRejection>) -> Response {
+    if !user.is_admin() {
+        return err(StatusCode::FORBIDDEN, "Only the administrator can manage accounts");
+    }
+    let Ok(Json(req)) = body else { return err(StatusCode::BAD_REQUEST, "The form was incomplete") };
+    if let Some(nc) = &req.new_client {
+        let (n, g) = (nc.name.trim(), nc.group.trim());
+        if n.is_empty() || n.chars().count() > 60 || g.is_empty() || g.chars().count() > 40 || n.chars().chain(g.chars()).any(|c| c.is_control()) {
+            return err(StatusCode::BAD_REQUEST, "Give the new client a name (up to 60 letters) and a desk (up to 40).");
+        }
+    }
+    let mut store = s.store.lock().await;
+    if store.vault.is_none() {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Account storage is switched off on this server.");
+    }
+    let Some(pos) = store.data.accounts.iter().position(|a| a.info.account_id == id) else { return err(StatusCode::NOT_FOUND, "Account not found") };
+    let mut inner = s.inner.write().await;
+
+    let mut new_client: Option<ClientInfo> = None;
+    let target = match (&req.client_id, &req.new_client) {
+        (Some(cid), _) => {
+            if !inner.clients.iter().any(|c| &c.id == cid) {
+                return err(StatusCode::BAD_REQUEST, "That client does not exist.");
+            }
+            cid.clone()
+        }
+        (None, Some(nc)) => {
+            let mut n = inner.clients.len() + 1;
+            while inner.clients.iter().any(|c| c.id == format!("c{n}")) {
+                n += 1;
+            }
+            let cid = format!("c{n}");
+            new_client = Some(ClientInfo { id: cid.clone(), name: nc.name.trim().to_string(), group: nc.group.trim().to_string() });
+            cid
+        }
+        (None, None) => return err(StatusCode::BAD_REQUEST, "Pick a client, or add a new one."),
+    };
+    if store.data.accounts[pos].info.client_id == target {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+
+    let mut next = store.data.clone();
+    if let Some(c) = &new_client {
+        next.clients.push(c.clone());
+    }
+    next.accounts[pos].info.client_id = target.clone();
+    if let Err(e) = store.vault.as_ref().expect("checked").save(&next) {
+        tracing::error!(error = %e, "could not save the account vault");
+        return err(StatusCode::INTERNAL_SERVER_ERROR, "Could not save the change. Check the server's data folder.");
+    }
+    store.data = next;
+
+    if let Some(c) = new_client {
+        inner.clients.push(c);
+    }
+    let info = store.data.accounts[pos].info.clone();
+    if let Some(h) = inner.health.iter_mut().find(|h| h.info.account_id == id) {
+        h.info.client_id = target.clone();
+    }
+    // Readings taken under the old client are dropped; the restarted poller refills them in seconds.
+    inner.snapshots.remove(&id);
+    inner.legs.remove(&id);
+    for i in inner.incidents.incidents.iter_mut().filter(|i| i.account_id == id) {
+        i.client_id = target.clone();
+    }
+    drop(inner);
+
+    if let Some(old) = store.live.remove(&id) {
+        old.ctl.stop.store(true, Ordering::Relaxed);
+        old.ctl.wake.notify_one();
+    }
+    let live = build_live(&store.data.accounts[pos], Arc::new(Control::default()));
+    monitor::spawn_account(s.clone(), info, live.adapter.clone(), store.poll, live.ctl.clone());
+    store.live.insert(id, live);
+    drop(store);
+    let _ = s.notify.send(());
     StatusCode::NO_CONTENT.into_response()
 }
 

@@ -1,11 +1,12 @@
+import { AlertTriangle, Radio, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Donut, Tile } from './Analysis';
 import { useMemo, useState } from 'react';
 import { fmtDuration } from '../format';
 import Switch from '../components/arc/switch/switch';
-import { Gauge } from '../components/arc/gauge/gauge';
 import { ClientsTable, Empty, IncidentsTable, LegsTable, type Lookups, type OpenLeg } from '../components/tables';
-import { Metric, PageHead } from '../components/cards';
+import { PageHead } from '../components/cards';
 import type { Page } from '../components/Shell';
-import { Add, ConnectionSignal, Search, StatProtected, StatUnprotected, Table, WarningAlt } from '../icons';
+import { Add, ConnectionSignal, Search, WarningAlt } from '../icons';
 import type { ClientOverview, StateView } from '../types';
 
 interface Props {
@@ -67,9 +68,6 @@ function DeskWall({ rows, onPick }: { rows: ClientOverview[]; onPick: (clientId:
 }
 
 
-const dateFormatter = new Intl.DateTimeFormat('en-IN', {
-  timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
-});
 
 export function Overview({ view, now, look, onAck, ackBusy, onNav, onOpen, selected }: Props) {
   const admin = view.role === 'ADMIN';
@@ -79,12 +77,6 @@ export function Overview({ view, now, look, onAck, ackBusy, onNav, onOpen, selec
   const failed = accounts.filter((account) => account.status === 'FAILED').length;
   const reporting = accounts.filter((account) => account.status === 'OK').length;
   const longest = open.reduce((max, incident) => Math.max(max, (now - Date.parse(incident.opened_at)) / 1000), 0);
-  const coverage = [
-    { label: 'Protected', count: totals.green, tone: 'green' },
-    { label: 'Unprotected', count: totals.red, tone: 'red' },
-    { label: 'Needs review', count: totals.amber, tone: 'amber' },
-    { label: 'Awaiting verification', count: totals.grey, tone: 'neutral' },
-  ] as const;
 
   const [q, setQ] = useState('');
   const [problemsOnly, setProblemsOnly] = useState(false);
@@ -104,38 +96,20 @@ export function Overview({ view, now, look, onAck, ackBusy, onNav, onOpen, selec
     <>
       <PageHead
         title={admin ? 'Desk overview' : 'Your positions'}
-        eyebrow={dateFormatter.format(now)}
-        actions={
-          <>
-            <button type="button" className="btn" onClick={() => onNav('legs')}><Table size={17} aria-hidden="true" /> View open legs</button>
-            {admin && accounts.length === 0 ? (
-              <button type="button" className="btn btn--primary" onClick={() => onNav('accounts')}><Add size={18} aria-hidden="true" /> Connect a broker</button>
-            ) : (
-              <button type="button" className="btn btn--primary" onClick={() => onNav('incidents')}><WarningAlt size={17} aria-hidden="true" /> View incidents</button>
-            )}
-          </>
-        }
+        actions={admin && accounts.length === 0 ? <button type="button" className="btn btn--primary" onClick={() => onNav('accounts')}><Add size={18} aria-hidden="true" /> Connect a broker</button> : undefined}
       />
 
-      <div className="metrics">
-        <Metric label="Unprotected" value={totals.red} tone="red" icon={StatUnprotected}>
-          {unacked ? `${unacked} awaiting acknowledgement` : 'Missing or invalid stop-loss'}
-        </Metric>
-        <Metric label="Needs review" value={totals.amber} tone="amber" icon={WarningAlt}>
-          Coverage or trigger issues
-        </Metric>
-        <Metric label="Protected" value={totals.green} tone="green" icon={StatProtected}>
-          {totals.total ? `Of ${totals.total} open legs` : 'No open legs to check'}
-        </Metric>
-        <Metric label="Broker feeds" value={reporting} unit={accounts.length ? `/ ${accounts.length}` : undefined} tone="blue" icon={ConnectionSignal}>
-          {accounts.length ? <>{failed} down · {accounts.length - reporting - failed} connecting</> : 'No accounts connected'}
-        </Metric>
+      <div className="an-tiles">
+        <Tile icon={<ShieldAlert size={18} />} tone="red" label="No SL" value={totals.red} hint={unacked ? `${unacked} not acknowledged` : undefined} />
+        <Tile icon={<AlertTriangle size={18} />} tone="amber" label="Review" value={totals.amber} />
+        <Tile icon={<ShieldCheck size={18} />} tone="green" label="Protected" value={totals.green} hint={totals.total ? `of ${totals.total} open legs` : undefined} />
+        <Tile icon={<Radio size={18} />} tone="blue" label="Broker feeds" value={accounts.length ? `${reporting} / ${accounts.length}` : '0'} hint={failed ? `${failed} down` : accounts.length - reporting - failed > 0 ? `${accounts.length - reporting - failed} connecting` : undefined} />
       </div>
 
       <div className="overview-grid">
         <section className="core overview-incidents">
           <header className="overview-panel-head">
-            <div><h2>Open incidents <span className="count">{open.length}</span></h2><p>Stop-loss exceptions that need attention</p></div>
+            <div><h2>Open incidents <span className="count">{open.length}</span></h2></div>
             <button type="button" className="btn btn--quiet" onClick={() => onNav('incidents')}>View all</button>
           </header>
           {open.length > 0 ? (
@@ -153,29 +127,9 @@ export function Overview({ view, now, look, onAck, ackBusy, onNav, onOpen, selec
         </section>
 
         <section className="core coverage">
-          <header className="overview-panel-head"><div><h2>Stop-loss coverage</h2><p>Breakdown of all open legs</p></div></header>
+          <header className="overview-panel-head"><div><h2>Stop-loss coverage</h2></div></header>
           <div className="coverage__body">
-            {totals.total ? (
-              <Gauge
-                label="Legs protected"
-                value={Math.round((totals.green / totals.total) * 100)}
-                detail={`${totals.green} of ${totals.total} open legs have a valid stop-loss`}
-                thresholds={[{ from: 0, tone: 'danger', label: 'Exposed' }, { from: 70, tone: 'warning', label: 'Partly covered' }, { from: 95, tone: 'success', label: 'Covered' }]}
-              />
-            ) : (
-              <p className="coverage__headline"><strong className="num">—</strong><span>No open legs to check</span></p>
-            )}
-            <div className="coverage__bar" aria-hidden="true">
-              {coverage.filter((item) => item.count > 0).map((item) => <span key={item.tone} className={`coverage__segment tone-${item.tone}`} style={{ flexGrow: item.count }} />)}
-            </div>
-            <dl className="coverage__legend">
-              {coverage.map((item) => (
-                <div key={item.tone}>
-                  <dt><i className={`tone-${item.tone}`} aria-hidden="true" />{item.label}</dt>
-                  <dd className="num">{item.count}</dd>
-                </div>
-              ))}
-            </dl>
+            <Donut totals={totals} />
           </div>
         </section>
       </div>
@@ -184,7 +138,7 @@ export function Overview({ view, now, look, onAck, ackBusy, onNav, onOpen, selec
       {admin && (
         <section className="core">
           <header className="overview-panel-head">
-            <div><h2>Clients <span className="count">{view.overview.length}</span></h2><p>Protection and feed status by client</p></div>
+            <div><h2>Clients <span className="count">{view.overview.length}</span></h2></div>
             {accounts.length > 0 && <button type="button" className="btn btn--quiet" onClick={() => onNav('book')}>Account books</button>}
           </header>
           {view.overview.length > 0 && (
@@ -193,7 +147,7 @@ export function Overview({ view, now, look, onAck, ackBusy, onNav, onOpen, selec
                 <Search size={16} aria-hidden="true" />
                 <input aria-label="Find a client" placeholder="Find a client or desk" value={q} onChange={(e) => setQ(e.target.value)} />
               </div>
-              <Switch label="Needs attention only" checked={problemsOnly} onCheckedChange={setProblemsOnly} />
+              <Switch label="Problems only" checked={problemsOnly} onCheckedChange={setProblemsOnly} />
             </div>
           )}
           {clientRows.length ? <ClientsTable rows={clientRows} onPick={openBook} /> : (
@@ -205,7 +159,7 @@ export function Overview({ view, now, look, onAck, ackBusy, onNav, onOpen, selec
       )}
       {!admin && view.legs.some((leg) => leg.severity === 'RED' || leg.severity === 'AMBER') && (
         <section className="core">
-          <div className="core__head"><h2>Legs that need attention</h2></div>
+          <div className="core__head"><h2>Legs with no SL or to review</h2></div>
           <LegsTable legs={view.legs.filter((leg) => leg.severity === 'RED' || leg.severity === 'AMBER')} look={look} showClient={false} onOpen={onOpen} selected={selected} />
         </section>
       )}

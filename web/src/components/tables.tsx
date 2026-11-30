@@ -2,7 +2,9 @@ import { CheckmarkFilled, Table } from '../icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BROKER_NAME, fmtAgo, fmtClock, fmtDuration, fmtInt, fmtPct, fmtPrice, fmtRupee } from '../format';
 import type { Account, ClientOverview, Incident, Leg } from '../types';
+import { initials } from './bookParts';
 import { ConnectionPill, StatusPill, severityOf } from './StatusPill';
+import { ContractLabel } from './Contract';
 
 export function Empty({ title, children, ok, icon: Icon = ok ? CheckmarkFilled : Table }: { title: string; children: React.ReactNode; ok?: boolean; icon?: typeof Table }) {
   return (
@@ -88,8 +90,9 @@ function useSort<T>(rows: T[], by: Record<string, (r: T) => string | number>) {
   }, [rows, sort]);
   const toggle = (key: string) =>
     setSort((s) => (s?.key !== key ? { key, dir: 'asc' } : s.dir === 'asc' ? { key, dir: 'desc' } : null));
-  const th = (key: string, label: string, num = false) => (
+  const th = (key: string, label: string, num = false, hint?: string) => (
     <th
+      title={hint}
       className={`sortable ${num ? 'num' : ''}`}
       onClick={() => toggle(key)}
       aria-sort={sort?.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
@@ -140,7 +143,7 @@ export function IncidentsTable(props: {
             {th('symbol', 'Instrument')}
             {!compact && <th>Reason</th>}
             {!compact && th('opened', 'Opened')}
-            {th('dur', compact ? 'Age' : 'Unprotected', true)}
+            {th('dur', compact ? 'Age' : 'Open for', true)}
             <th>Action</th>
           </tr>
         </thead>
@@ -162,7 +165,7 @@ export function IncidentsTable(props: {
                 {!compact && showClient && <td>{look.clientName(i.client_id)}</td>}
                 {!compact && <td>{look.brokerOf(i.account_id)}</td>}
                 <td>
-                  <span className="sym" title={i.symbol}>{i.symbol}</span>
+                  <span className="sym"><ContractLabel symbol={i.symbol} /></span>
                   {compact && <span className="sub">{showClient ? look.clientName(i.client_id) : look.brokerOf(i.account_id)}</span>}
                 </td>
                 {!compact && (
@@ -240,7 +243,7 @@ export function LegsTable({
             {th('ltp', 'LTP', true)}
             {th('sl', 'SL trigger', true)}
             {th('slq', 'SL qty', true)}
-            {th('loss', 'Loss if hit', true)}
+            {th('loss', 'Loss if hit', true, 'From the average price to the stop trigger')}
             <th>Note</th>
           </tr>
         </thead>
@@ -258,7 +261,7 @@ export function LegsTable({
               {showClient && <td>{look.clientName(l.client_id)}</td>}
               <td>{look.brokerOf(l.account_id)}</td>
               <td>
-                <span className="sym">{l.symbol}</span>
+                <span className="sym"><ContractLabel symbol={l.symbol} /></span>
                 <span className="sub">
                   {l.exchange} · {l.product.toLowerCase()}
                 </span>
@@ -304,7 +307,7 @@ export function ClientsTable({ rows, onPick }: { rows: ClientOverview[]; onPick?
             {th('client', 'Client')}
             <th>Coverage</th>
             {th('red', 'No SL', true)}
-            {th('amber', 'Needs review', true)}
+            {th('amber', 'Review', true)}
             {th('green', 'Protected', true)}
             <th className="num">Waiting</th>
             {th('down', 'Feeds down', true)}
@@ -317,11 +320,17 @@ export function ClientsTable({ rows, onPick }: { rows: ClientOverview[]; onPick?
             return (
               <tr key={c.client_id} className={`${onPick ? 'click' : ''} ${c.red > 0 ? 'sev-red' : c.amber > 0 ? 'sev-amber' : ''}`} onClick={onPick ? () => onPick(c.client_id) : undefined} {...(onPick ? rowKeys(() => onPick(c.client_id)) : {})}>
                 <td>
-                  <span className="sym">{c.name}</span>
-                  <span className="sub">{c.group}</span>
+                  <span className="cl-id">
+                    <span className={`avatar cl-avatar${c.red ? ' is-red' : c.amber ? ' is-amber' : ''}`} aria-hidden="true">{initials(c.name)}</span>
+                    <span>
+                      <span className="sym">{c.name}</span>
+                      <span className="sub">{c.group}</span>
+                    </span>
+                  </span>
                 </td>
-                <td>
-                  <div className="bar" role="img" aria-label={`${c.red} red, ${c.amber} amber, ${c.green} protected, ${c.grey} waiting`}>
+                <td className="cl-cov">
+                  <span className="cl-pct num">{c.red + c.amber + c.green + c.grey === 0 ? '—' : `${Math.round((c.green / total) * 100)}%`}</span>
+                  <div className="bar bar--fat" role="img" aria-label={`${c.red} red, ${c.amber} amber, ${c.green} protected, ${c.grey} waiting`}>
                     <i className="r" style={{ width: w(c.red) }} />
                     <i className="a" style={{ width: w(c.amber) }} />
                     <i className="g" style={{ width: w(c.green) }} />
@@ -337,7 +346,7 @@ export function ClientsTable({ rows, onPick }: { rows: ClientOverview[]; onPick?
                 <td className="num">{c.green}</td>
                 <td className="num">{c.grey}</td>
                 <td className="num">
-                  {c.accounts_failed} / {c.accounts_total}
+                  <span className={`cl-feed${c.accounts_failed ? ' is-down' : ''}`}>{c.accounts_failed} / {c.accounts_total}</span>
                 </td>
               </tr>
             );

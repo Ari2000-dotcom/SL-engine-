@@ -16,6 +16,7 @@ use std::sync::{Mutex, RwLock};
 use std::time::Duration;
 
 const DEFAULT_BASE: &str = "https://apiconnect.angelone.in";
+const DEFAULT_WS: &str = "wss://tns.angelone.in/smart-stream";
 const LOGIN_PATH: &str = "/rest/auth/angelbroking/user/v1/loginByPassword";
 const POSITION_PATH: &str = "/rest/secure/angelbroking/order/v1/getPosition";
 const ORDER_BOOK_PATH: &str = "/rest/secure/angelbroking/order/v1/getOrderBook";
@@ -33,6 +34,8 @@ pub struct AngelBroker {
     pin: String,
     totp_secret: String,
     jwt: RwLock<String>,
+    feed_token: RwLock<String>,
+    ws: String,
     /// (exchange, trading symbol) -> (exchange name, symbol token), learned from the positions book.
     tokens: Mutex<HashMap<InstrumentKey, (String, String)>>,
     http: reqwest::Client,
@@ -65,9 +68,17 @@ impl AngelBroker {
             pin: pin.to_string(),
             totp_secret: totp_secret.to_string(),
             jwt: RwLock::new(String::new()),
+            feed_token: RwLock::new(String::new()),
+            ws: DEFAULT_WS.to_string(),
             tokens: Mutex::new(HashMap::new()),
             http: reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(15)).user_agent("sl-guardian/0.1").build().expect("http client"),
         }
+    }
+
+    /// A different websocket address, for tests against a local stand-in server.
+    pub fn with_ws(mut self, ws: &str) -> Self {
+        self.ws = ws.to_string();
+        self
     }
 
     async fn call(&self, method: reqwest::Method, path: &str, authed: bool, body: Option<Value>) -> Result<Value, BrokerError> {
@@ -156,6 +167,7 @@ impl BrokerAdapter for AngelBroker {
         if jwt.is_empty() {
             return Err(BrokerError::Auth("Angel login returned no jwtToken".into()));
         }
+        *self.feed_token.write().unwrap() = text(&data, "feedToken");
         *self.jwt.write().unwrap() = jwt;
         Ok(())
     }
@@ -208,6 +220,23 @@ impl BrokerAdapter for AngelBroker {
             }
         }
         Ok(out)
+    }
+
+    /// SmartAPI's order-status socket: the sign-in token and feed token go in as headers and the server
+    /// pushes a JSON frame per order update. It wants a text "ping" about every 10 seconds.
+    async fn stream_orders(&self, on_event: &(dyn Fn() + Send + Sync)) -> Result<(), BrokerError> {
+        let (jwt, feed) = (self.jwt.read().unwrap().clone(), self.feed_token.read().unwrap().clone());
+        if jwt.is_empty() || feed.is_empty() {
+            return Err(BrokerError::SessionExpired);
+        }
+        let feed = crate::stream::Feed {
+            url: self.ws.clone(),
+            headers: vec![("Authorization", format!("Bearer {jwt}")), ("x-api-key", self.api_key.clone()), ("x-client-code", self.client_code.clone()), ("x-feed-token", feed)],
+            hello: None,
+            ping_text: Some("ping"),
+            ping_every: Duration::from_secs(10),
+        };
+        crate::stream::listen(feed, crate::stream::looks_like_order, on_event).await
     }
 }
 

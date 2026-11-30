@@ -17,6 +17,8 @@ sha2 = "0.10"
 hmac = "0.12"
 sha1 = "0.10"
 data-encoding = "2"
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 
 [dev-dependencies]
 axum = "0.7"

@@ -46,7 +46,34 @@ impl Control {
     }
 }
 
+/// Keeps the broker's order websocket open. Each order update wakes the poller, so an executed
+/// order or a new stop shows up within about a second. Polling still runs as the safety net.
+fn spawn_stream(info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, ctl: Arc<Control>) {
+    tokio::spawn(async move {
+        let mut backoff = Duration::from_secs(5);
+        let last_wake = std::sync::Mutex::new(Instant::now() - Duration::from_secs(5));
+        while !ctl.stopped() {
+            let started = Instant::now();
+            let on_event = || {
+                let mut last = last_wake.lock().unwrap();
+                // Updates often come in bursts; one early poll covers the burst.
+                if last.elapsed() >= Duration::from_millis(700) {
+                    *last = Instant::now();
+                    ctl.wake.notify_one();
+                }
+            };
+            if let Err(e) = adapter.stream_orders(&on_event).await {
+                tracing::debug!(account = %info.account_id, error = %e, "order websocket ended");
+            }
+            // A connection that held for a while resets the wait; one that failed fast backs off.
+            backoff = if started.elapsed() > Duration::from_secs(60) { Duration::from_secs(5) } else { (backoff * 2).min(Duration::from_secs(120)) };
+            tokio::time::sleep(backoff).await;
+        }
+    });
+}
+
 pub fn spawn_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, poll: Duration, ctl: Arc<Control>) {
+    spawn_stream(info.clone(), adapter.clone(), ctl.clone());
     tokio::spawn(async move {
         // Supervisor: if the worker ever panics, say so on the dashboard and start it again.
         loop {

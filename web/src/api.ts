@@ -2,9 +2,11 @@ import type { BookView, LegPage, RiskBook, Session } from './types';
 
 const KEY = 'slg.session';
 
+// The session lives in localStorage so a reload, a second tab or a browser restart on the desk
+// machine stays signed in. The token inside is renewed while the desk is open (see useStayAwake).
 export function loadSession(): Session | null {
   try {
-    const raw = sessionStorage.getItem(KEY);
+    const raw = localStorage.getItem(KEY) ?? sessionStorage.getItem(KEY);
     return raw ? (JSON.parse(raw) as Session) : null;
   } catch {
     return null;
@@ -13,11 +15,19 @@ export function loadSession(): Session | null {
 
 export function saveSession(s: Session | null): void {
   try {
-    if (s) sessionStorage.setItem(KEY, JSON.stringify(s));
-    else sessionStorage.removeItem(KEY);
+    sessionStorage.removeItem(KEY);
+    if (s) localStorage.setItem(KEY, JSON.stringify(s));
+    else localStorage.removeItem(KEY);
   } catch {
     /* storage can be blocked; the session then lives only in memory */
   }
+}
+
+/** Swap the current token for a fresh one. Throws AuthExpired when the server will not renew it. */
+export async function refreshSession(token: string): Promise<Session> {
+  const res = await fetch('/api/session/refresh', { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+  await check(res);
+  return (await res.json()) as Session;
 }
 
 export async function login(username: string, password: string): Promise<Session> {
@@ -99,6 +109,8 @@ export interface ManagedAccount {
   has_token: boolean;
   auto_login: boolean;
   token_at: string | null;
+  /** The broker's own login id: Angel client code, Kotak UCC or Kite user id. */
+  login: string | null;
 }
 
 export interface NewAccount {
@@ -128,4 +140,33 @@ export async function setAccountToken(token: string, id: string, body: { access_
 
 export async function removeAccount(token: string, id: string): Promise<void> {
   await check(await fetch(`/api/admin/accounts/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeaders(token) }));
+}
+
+// ---------- Client details (admin) ----------
+export async function updateClient(token: string, id: string, body: { name: string; group: string }): Promise<void> {
+  await check(await fetch(`/api/admin/clients/${encodeURIComponent(id)}`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(body) }));
+}
+
+export async function updateAccountLabel(token: string, id: string, label: string): Promise<void> {
+  await check(await fetch(`/api/admin/accounts/${encodeURIComponent(id)}/label`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify({ label }) }));
+}
+
+/** Move an account to another client, or to a new client made for it. */
+export async function moveAccount(token: string, id: string, body: { client_id: string } | { new_client: { name: string; group: string } }): Promise<void> {
+  await check(await fetch(`/api/admin/accounts/${encodeURIComponent(id)}/client`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(body) }));
+}
+
+// ---------- Stored keys for one broker account (admin only) ----------
+export interface Credentials {
+  broker: string;
+  api_key: string;
+  api_secret: string | null;
+  access_token: string;
+  extra: Record<string, string>;
+}
+
+export const fetchCredentials = (token: string, id: string, signal?: AbortSignal) => getJson<Credentials>(token, `/api/admin/accounts/${encodeURIComponent(id)}/credentials`, signal);
+
+export async function saveCredentials(token: string, id: string, body: { api_key?: string; api_secret?: string; extra?: Record<string, string> }): Promise<void> {
+  await check(await fetch(`/api/admin/accounts/${encodeURIComponent(id)}/credentials`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(body) }));
 }

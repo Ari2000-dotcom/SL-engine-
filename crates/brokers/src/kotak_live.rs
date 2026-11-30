@@ -17,6 +17,8 @@ use std::time::Duration;
 
 const DEFAULT_LOGIN_BASE: &str = "https://mis.kotaksecurities.com";
 /// Required on every call. A constant, not a secret; leaving it out fails with a message about "NeoFinKey".
+/// Kotak order feed (the HSI socket).
+const DEFAULT_WS: &str = "wss://mlhsi.kotaksecurities.com/realtime";
 const NEO_FIN_KEY: &str = "neotradeapi";
 
 #[derive(Clone)]
@@ -35,6 +37,7 @@ pub struct KotakBroker {
     mpin: String,
     totp_secret: String,
     session: RwLock<Option<Session>>,
+    ws: String,
     /// (exchange, trading symbol) -> "segment|token", learned from the positions book, for the quote call.
     quote_keys: Mutex<HashMap<InstrumentKey, String>>,
     http: reqwest::Client,
@@ -60,9 +63,16 @@ impl KotakBroker {
             mpin: mpin.to_string(),
             totp_secret: totp_secret.to_string(),
             session: RwLock::new(None),
+            ws: DEFAULT_WS.to_string(),
             quote_keys: Mutex::new(HashMap::new()),
             http: reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(15)).user_agent("sl-guardian/0.1").build().expect("http client"),
         }
+    }
+
+    /// A different websocket address, for tests against a local stand-in server.
+    pub fn with_ws(mut self, ws: &str) -> Self {
+        self.ws = ws.to_string();
+        self
     }
 
     /// Kotak answers a failed login with HTTP 200 and `status: "error"`, so the body is checked, not the status.
@@ -229,6 +239,15 @@ impl BrokerAdapter for KotakBroker {
             }
         }
         Ok(out)
+    }
+
+    /// Kotak's order feed: connect, then send one greeting carrying the session token and id. Order
+    /// updates come back as JSON text frames.
+    async fn stream_orders(&self, on_event: &(dyn Fn() + Send + Sync)) -> Result<(), BrokerError> {
+        let Some(s) = self.session.read().unwrap().clone() else { return Err(BrokerError::SessionExpired) };
+        let hello = json!({ "type": "cn", "Authorization": s.token, "Sid": s.sid, "src": "WEB" }).to_string();
+        let feed = crate::stream::Feed { url: self.ws.clone(), headers: vec![], hello: Some(hello), ping_text: None, ping_every: Duration::from_secs(25) };
+        crate::stream::listen(feed, crate::stream::looks_like_order, on_event).await
     }
 }
 

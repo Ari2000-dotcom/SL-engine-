@@ -4,19 +4,25 @@ import { LegDrawer } from './components/LegDrawer';
 import { PageHead } from './components/cards';
 import { ITEMS, Navigation, StatusBar, Toolbar, type Page } from './components/Shell';
 import { makeLookups } from './components/tables';
-import { useAlerts, useLive, useNow } from './hooks';
+import { useAlerts, useLive, useNow, useStayAwake } from './hooks';
 import { Accounts } from './pages/Accounts';
 import { Incidents } from './pages/Incidents';
 import { Book } from './pages/Book';
+import { Flow } from './pages/Flow';
+import { TerminalBar } from './components/TerminalBar';
+import { OrderBook } from './pages/OrderBook';
+import { Analysis } from './pages/Analysis';
+import { Clients } from './pages/Clients';
 import { Legs } from './pages/Legs';
 import { Login } from './pages/Login';
 import { Overview } from './pages/Overview';
 import { Risk } from './pages/Risk';
 import type { Leg, Session } from './types';
 
-const PAGES: Page[] = ['overview', 'book', 'legs', 'incidents', 'accounts', 'risk'];
+const PAGES: Page[] = ['overview', 'book', 'flow', 'orders', 'analysis', 'legs', 'clients', 'incidents', 'accounts', 'risk'];
 const MOBILE_NAV = '(max-width: 760px)';
-const SIDEBAR_PREF = 'slg.sidebar';
+// On desktop the side menu is a VS Code style activity bar (icons only), open unless the user hid it.
+const SIDEBAR_PREF = 'slg.activitybar';
 
 function pageFromHash(): Page {
   const h = location.hash.replace('#', '').split('/')[0] as Page;
@@ -28,7 +34,7 @@ function useTheme() {
   const [dark, setDark] = useState(() => {
     try {
       const saved = localStorage.getItem('slg.theme');
-      if (saved) return saved === 'dark';
+      if (saved === 'dark' || saved === 'light') return saved === 'dark';
     } catch {
       /* storage blocked */
     }
@@ -45,7 +51,7 @@ function useTheme() {
   return [dark, () => setDark((d) => !d)] as const;
 }
 
-function Console({ session, onLogout, dark, toggleDark }: { session: Session; onLogout: () => void; dark: boolean; toggleDark: () => void }) {
+function Console({ session, onLogout, onRenewed, dark, toggleDark }: { session: Session; onLogout: () => void; onRenewed: (s: Session) => void; dark: boolean; toggleDark: () => void }) {
   const [page, setPage] = useState<Page>(pageFromHash);
   const [sound, setSound] = useState(true);
   const [ackBusy, setAckBusy] = useState<number | null>(null);
@@ -71,6 +77,7 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
     setClicked(leg ?? null);
   }, []);
   const now = useNow();
+  const screenAwake = useStayAwake(session, onRenewed, onLogout);
   const { state, link, lastAt } = useLive(session.token, onLogout);
   const { unlock } = useAlerts(state?.incidents, state?.accounts, sound);
 
@@ -99,10 +106,31 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
   }, []);
 
   const admin = session.user.role === 'ADMIN';
-  const current: Page = !admin && (page === 'accounts' || page === 'risk') ? 'overview' : page;
+  const current: Page = !admin && (page === 'accounts' || page === 'risk' || page === 'clients') ? 'overview' : page;
   useEffect(() => {
     scrollArea.current?.scrollTo({ top: 0, left: 0 });
   }, [current]);
+
+  // Every screen opened since sign-in stays as a window tab until it is closed.
+  const [windows, setWindows] = useState<Page[]>(() => [pageFromHash()]);
+  useEffect(() => {
+    setWindows((w) => (w.includes(current) ? w : [...w, current]));
+  }, [current]);
+  const closeWindow = useCallback(
+    (p: Page) => {
+      setWindows((w) => {
+        const next = w.filter((x) => x !== p);
+        if (p === current && next.length) {
+          const i = w.indexOf(p);
+          const to = next[Math.min(i, next.length - 1)];
+          location.hash = to;
+          setPage(to);
+        }
+        return next.length ? next : w;
+      });
+    },
+    [current],
+  );
 
   const go = useCallback((p: Page) => {
     location.hash = p;
@@ -193,6 +221,7 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
             setSelected(null);
           }}
         />
+        {!mobile && <TerminalBar current={current} windows={windows.filter((w) => admin || !['accounts', 'risk', 'clients'].includes(w))} admin={admin} openIncidents={open.length} onGo={go} onClose={closeWindow} />}
         <div className="main" ref={scrollArea}>
           <main className="content">
             {link === 'down' && (
@@ -219,6 +248,26 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
                 <PageHead title="Account books" />
                 <Book view={state} now={now} look={look} token={session.token} onAuthLost={onLogout} onOpen={openLeg} selected={selected} onAck={onAck} ackBusy={ackBusy} />
               </>
+            ) : current === 'orders' ? (
+              <>
+                <PageHead title="Order book" />
+                <OrderBook view={state} token={session.token} onAuthLost={onLogout} />
+              </>
+            ) : current === 'flow' ? (
+              <>
+                <PageHead title="Order flow" />
+                <Flow view={state} now={now} token={session.token} onAuthLost={onLogout} onOpen={openLeg} />
+              </>
+            ) : current === 'analysis' ? (
+              <>
+                <PageHead title="Analysis" />
+                <Analysis view={state} now={now} token={session.token} onAuthLost={onLogout} onNav={go} />
+              </>
+            ) : current === 'clients' ? (
+              <>
+                <PageHead title="Clients" />
+                <Clients view={state} now={now} token={session.token} onAuthLost={onLogout} onNav={go} />
+              </>
             ) : current === 'legs' ? (
               <Legs view={state} look={look} token={session.token} onAuthLost={onLogout} onOpen={openLeg} selected={selected} />
             ) : current === 'incidents' ? (
@@ -230,7 +279,7 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
             )}
           </main>
         </div>
-        <StatusBar now={now} lastAt={lastAt} accounts={state?.accounts ?? []} />
+        <StatusBar now={now} lastAt={lastAt} accounts={state?.accounts ?? []} screenAwake={screenAwake} />
       </div>
       {(selLeg || selInc) && <LegDrawer leg={selLeg} incident={selInc} look={look} now={now} onClose={closeLeg} onAck={onAck} ackBusy={ackBusy} />}
     </div>
@@ -246,5 +295,5 @@ export default function App() {
     setSession(s);
   };
 
-  return session ? <Console session={session} onLogout={() => set(null)} dark={dark} toggleDark={toggleDark} /> : <Login onSession={set} />;
+  return session ? <Console session={session} onLogout={() => set(null)} onRenewed={set} dark={dark} toggleDark={toggleDark} /> : <Login onSession={set} />;
 }
