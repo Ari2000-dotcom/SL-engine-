@@ -1,0 +1,735 @@
+// =====================================================================================================
+// Desk theme: "Desk Modern" (VS Code Dark+ with floating panels). Loaded last, so it decides every colour on screen. See DESIGN.md.
+//
+// Built to feel like the editor the desk already lives in: VS Code's Dark Modern.
+//  - #1F1F1F work surface, #181818 chrome (activity bar, tabs, status bar), #2B2B2B rules.
+//  - #CCCCCC text, #E7E7E7 for figures and headings. Nothing is pure white.
+//  - One accent, VS Code blue #0078D4, used for focus, the active tab and primary buttons only.
+//  - Geist for the interface, Geist Mono for every number, time and order id (both Google Fonts,
+//    self-hosted through Fontsource so the desk works offline).
+//  - One signal. Red, amber and green mean stop-loss state and nothing else, in VS Code's own
+//    error / warning / added hues. A missing stop is a dark red row with a red edge, like a removed
+//    line in a diff: unmistakable, never a glaring block.
+// =====================================================================================================
+
+:root {
+  --sans: 'Geist Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Geist Mono Variable', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+}
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --chrome: #3c3c3c;        // activity bar, title bar, tabs strip, status bar
+  --bg: #3c3c3c;
+  --surface: #1e1e1e;       // panels and grids, the editor surface
+  --surface-2: #252526;     // panel headers, filter bands, footers
+  --surface-3: #37373d;     // hover on controls, avatars, count pills
+  --well: #3c3c3c;          // inputs, selects, buttons (VS Code input background)
+  --line: #2d2d2d;
+  --line-strong: #474747;
+  --hair: #2a2a2a;
+  --rule: #2d2d2d;
+  --panel-edge: #252526;
+  --strip-edge: #252526;
+  --toolbar-bg: var(--chrome);
+  --toolbar-edge: var(--line);
+  --toolbar-tint: var(--surface-3);
+
+  --text-hi: #e0e0e0;       // figures, symbols, headings, active tab
+  --text: #cccccc;          // body and cell text
+  --text-1: #bbbbbb;
+  --text-2: #9d9d9d;        // labels, secondary columns (VS Code description text)
+  --text-3: #858585;        // cancelled rows, hints: still 5:1 on #1F1F1F
+
+  --accent: #007acc;
+  --accent-text: #3794ff;   // the accent when it is text on the dark surface
+  --accent-fill: #0e639c;
+  --accent-ink: #ffffff;
+  --focus-edge: #007fd4;
+  --blue: #3794ff;
+  --wash: #2a2d2e;
+  --wash-2: #37373d;
+
+  --grid-bg: #1e1e1e;
+  --grid-zebra: #212121;
+  --strip: #303031;         // panel header strip, like a VS Code tab bar
+  --side-panel: #252526;    // side-panel surface: summary strips, filter bands
+  --activity: #333333;      // activity bar
+  --grid-head: #252526;
+  --grid-head-text: #bbbbbb;
+  --grid-line: #2d2d2d;
+  --row-hover: #2a2d2e;     // VS Code list hover
+  --row-pick: #37373d;      // VS Code list active selection
+
+  // Stop-loss signal, in VS Code's error / warning / added hues.
+  --sl-none: #f85149;        // edge
+  --sl-none-text: #ff8a80;
+  --sl-none-row: #332323;    // 10% of the red over the surface, like a removed diff line
+  --sl-none-row-hover: #3b2626;
+  --sl-none-tag: #4b2a28;
+  --sl-none-tag-edge: #7a3330;
+  --sl-none-tag-ink: #ffb4ab;
+  --sl-warn: #cca700;
+  --sl-warn-text: #e2c08d;
+  --sl-warn-row: #2f2c1b;
+  --sl-warn-row-hover: #36321e;
+  --sl-warn-tag: #3d3612;
+  --sl-warn-tag-edge: #6b5c12;
+  --sl-ok: #73c991;
+  --sl-wait: #9d9d9d;
+
+  --red: var(--sl-none-text);
+  --amber: var(--sl-warn-text);
+  --green: var(--sl-ok);
+  --grey: var(--sl-wait);
+  --red-tint: var(--sl-none-tag);
+  --amber-tint: var(--sl-warn-tag);
+  --green-tint: transparent;
+  --grey-tint: transparent;
+
+  --side-buy: #3794ff;
+  --side-sell: #f1a3c7;
+  --buy: var(--side-buy);
+  --sell: var(--side-sell);
+  --ce: #9d9d9d;
+  --pe: #9d9d9d;
+
+  --sidebar-bg: var(--chrome);
+  --sidebar-text: var(--text);
+  --sidebar-muted: #858585;
+  --sidebar-edge: var(--line);
+  --shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  // VS Code Light Modern: white editor, #F8F8F8 chrome, #E5E5E5 rules, #3B3B3B text.
+  --chrome: #f8f8f8;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f8f8f8;
+  --surface-3: #ededed;
+  --well: #ffffff;
+  --line: #e5e5e5;
+  --line-strong: #cecece;
+  --hair: #eeeeee;
+  --rule: #e5e5e5;
+  --panel-edge: #e5e5e5;
+  --strip-edge: #e5e5e5;
+  --toolbar-bg: var(--chrome);
+  --toolbar-edge: var(--line);
+  --toolbar-tint: var(--surface-3);
+
+  --text-hi: #1f1f1f;
+  --text: #3b3b3b;
+  --text-1: #4a4a4a;
+  --text-2: #616161;
+  --text-3: #767676;
+
+  --accent: #005fb8;
+  --accent-text: #005fb8;
+  --accent-fill: #005fb8;
+  --accent-ink: #ffffff;
+  --focus-edge: #005fb8;
+  --blue: #005fb8;
+  --wash: #f2f2f2;
+  --wash-2: #e8e8e8;
+
+  --grid-bg: #ffffff;
+  --grid-zebra: #fafafa;
+  --grid-head: #f3f3f3;
+  --grid-head-text: #4a4a4a;
+  --grid-line: #ececec;
+  --row-hover: #f2f2f2;
+  --row-pick: #dbeafe;
+
+  --sl-none: #d1242f;
+  --sl-none-text: #b42318;
+  --sl-none-row: #fdecec;
+  --sl-none-row-hover: #fbe1e1;
+  --sl-none-tag: #fbdada;
+  --sl-none-tag-edge: #f0b4b4;
+  --sl-none-tag-ink: #a3151f;
+  --sl-warn: #bf8803;
+  --sl-warn-text: #8a6100;
+  --sl-warn-row: #fdf6e3;
+  --sl-warn-row-hover: #fbefcf;
+  --sl-warn-tag: #f8ebc6;
+  --sl-warn-tag-edge: #e3cc87;
+  --sl-ok: #2e7d4f;
+  --sl-wait: #6e6e6e;
+
+  --red: var(--sl-none-text);
+  --amber: var(--sl-warn-text);
+  --green: var(--sl-ok);
+  --grey: var(--sl-wait);
+  --red-tint: var(--sl-none-tag);
+  --amber-tint: var(--sl-warn-tag);
+  --green-tint: transparent;
+  --grey-tint: transparent;
+
+  --side-buy: #005fb8;
+  --side-sell: #b0306e;
+  --buy: var(--side-buy);
+  --sell: var(--side-sell);
+  --ce: #616161;
+  --pe: #616161;
+
+  --sidebar-bg: var(--chrome);
+  --sidebar-text: var(--text);
+  --sidebar-muted: #767676;
+  --sidebar-edge: var(--line);
+  --shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
+:root[data-theme='dark'], :root:not([data-theme]) {
+  scrollbar-color: rgb(121 121 121 / 40%) transparent;
+  ::selection { background: #264f78; color: inherit; }
+  input, textarea { caret-color: #e7e7e7; }
+  input::placeholder { color: #8b8b8b; }
+}
+:root[data-theme='light'] {
+  scrollbar-color: rgb(100 100 100 / 40%) transparent;
+  ::selection { background: #add6ff; color: inherit; }
+}
+
+// ---------- Type ----------
+body { background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, .head h1 { color: var(--text-hi); font-family: var(--sans); }
+// Every figure, time and id is mono, so columns line up digit for digit.
+.num, td.num, .mono, .ob-time, .ob-grid .mono, .ob-strike, .ct-strike b, .an-tile__text b, .metric__value,
+.flow__cell .num, .flow__gap b, .cd-login, .cd-chip__login, .count, .ob-tabs i, .ob-chip i, .ob-foot b {
+  font-family: var(--mono) !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.ob-grid td.num, .dt td.num { font-size: 13px; }
+
+// ---------- Frame: title bar, activity bar, window tabs, status bar ----------
+.toolbar, .tbar, .tbar__windows { background: var(--chrome) !important; border-color: var(--line) !important; }
+.cmd { background: var(--well) !important; box-shadow: inset 0 0 0 1px var(--line-strong) !important; border-radius: 6px !important; }
+.cmd:focus-within { box-shadow: inset 0 0 0 1px var(--focus-edge) !important; }
+.cmd__list { background: var(--chrome) !important; border-color: var(--line-strong) !important; }
+.cmd__item[aria-selected='true'] { background: var(--row-pick) !important; }
+
+// Feed state reads like a VS Code status item: a dot and a word.
+.feed { background: transparent !important; color: var(--text) !important; border: 1px solid var(--line-strong) !important; border-radius: 3px !important;
+  i { background: var(--sl-ok) !important; } }
+.feed--connecting, .feed--down { color: var(--sl-warn-text) !important; border-color: var(--sl-warn-tag-edge) !important; i { background: var(--sl-warn) !important; } }
+
+.app > .sidebar {
+  background: var(--chrome) !important;
+  border-right-color: var(--line) !important;
+  .desk-brand__mark { color: var(--text) !important; }
+  .sidebar__item {
+    color: var(--sidebar-muted) !important;
+    &:hover { color: var(--text-hi) !important; }
+    &[aria-current='page'] { color: var(--text-hi) !important; box-shadow: inset 2px 0 0 var(--accent) !important; svg { color: var(--text-hi) !important; } }
+  }
+  .sidebar__count { background: var(--accent) !important; color: #fff !important; }
+  .sidebar__avatar { background: var(--surface-3) !important; color: var(--text) !important; }
+  .iconbtn { color: var(--sidebar-muted) !important; &:hover { color: var(--text-hi) !important; } }
+}
+.tbar__count { background: var(--accent) !important; color: #fff !important; }
+
+// Window tabs: one line each, never wrapped; the strip scrolls sideways when many are open.
+.tbar__windows { flex-wrap: nowrap !important; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tbar__win {
+  flex: 0 0 auto;
+  background: var(--chrome) !important;
+  border-right-color: var(--line) !important;
+  color: var(--text-2) !important;
+  white-space: nowrap;
+  button { white-space: nowrap; }
+  .tbar__x { color: var(--text-2) !important; }
+  &:hover { color: var(--text) !important; }
+  &[data-active='true'] { background: var(--surface) !important; color: var(--text-hi) !important; box-shadow: inset 0 1px 0 var(--accent) !important; }
+}
+
+// Status bar: VS Code's, quiet grey on #181818.
+.desk-status { background: var(--chrome) !important; border-color: var(--line) !important; color: var(--text-2) !important;
+  b { color: var(--text) !important; font-weight: 500; } }
+
+// ---------- Panels and controls ----------
+.core, .tray, .cboard, .metric, .an-tile, .an-panel { background: var(--surface) !important; border-color: var(--line) !important; }
+.core__head, .ob-bar, .ob-foot, .boards__bar, .cboard__head, .an-panel__head, .filters, .an-tiles, .metrics, .cd-login, .cd-move {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+}
+.acct__head { background: var(--surface) !important; }
+.btn, .sel, select.sel, .search, .ob-search, .ob-filters .sel, .ob-filters .btn, input[type='text'], input[type='search'], input[type='password'], input[type='number'] {
+  background: var(--well) !important;
+  border-color: var(--line-strong) !important;
+  color: var(--text) !important;
+  border-radius: 2px !important;
+}
+.btn:hover { background: #3c3c3c !important; }
+:root[data-theme='light'] .btn:hover { background: var(--surface-3) !important; }
+.btn:active { transform: translateY(1px); }
+.btn--primary { background: var(--accent-fill) !important; border-color: var(--accent-fill) !important; color: var(--accent-ink) !important;
+  &:hover { background: #026ec1 !important; } }
+input:focus-visible, select:focus-visible, .search:focus-within, button:focus-visible { outline: 1px solid var(--focus-edge) !important; outline-offset: -1px; }
+
+.ob-tabs button, .ob-chip { color: var(--text-2) !important; &:hover { color: var(--text-hi) !important; } }
+.ob-tabs button[aria-selected='true'], .ob-chip[aria-pressed='true'] {
+  color: var(--text-hi) !important;
+  box-shadow: inset 0 -1px 0 var(--text-hi) !important;
+}
+
+// ---------- Grids ----------
+.dt th, .ob-grid th { background: var(--grid-head) !important; color: var(--grid-head-text) !important; border-color: var(--line) !important; font-weight: 500; }
+.dt td, .ob-grid td { color: var(--text); border-color: var(--grid-line) !important; }
+.dt tbody tr, .ob-grid tbody tr {
+  &, & td, &:nth-child(even), &:nth-child(even) td { background: var(--grid-bg); }
+  &:hover, &:hover td { background: var(--row-hover); }
+}
+.dt .sym, .ob-grid .ob-sym, .ob-strike, .ct-strike b, .opt { color: var(--text-hi) !important; font-weight: 500; }
+.ob-time, .ob-dim, .ob-grid .mono, .dt .sub { color: var(--text-2) !important; }
+
+// Side: rows stay neutral, the tag says BUY or SELL.
+.ob-grid tbody tr.is-buy, .ob-grid tbody tr.is-buy td,
+.ob-grid tbody tr.is-sell, .ob-grid tbody tr.is-sell td { background: var(--grid-bg); }
+.ob-grid tbody tr.is-buy td:first-child, .ob-grid tbody tr.is-sell td:first-child { box-shadow: none; }
+.bs {
+  display: inline-block;
+  min-width: 36px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-align: center;
+  &--buy { color: var(--side-buy); }
+  &--sell { color: var(--side-sell); }
+}
+.qty--short { color: var(--text-hi) !important; }
+.qty--long { color: var(--side-buy) !important; }
+
+// Dead orders step back, but stay legible.
+.ob-grid tbody tr.is-dead td, .ob-grid tbody tr.is-dead .ob-sym, .ob-grid tbody tr.is-dead .ob-strike,
+.ob-grid tbody tr.is-dead .ct-strike b, .ob-grid tbody tr.is-dead .opt, .ob-grid tbody tr.is-dead td.num { color: var(--text-3) !important; }
+.ob-grid tbody tr.is-dead .bs { opacity: 0.55; }
+
+.ob-grid tbody tr.is-picked td, .dt tbody tr.is-selected td { background: var(--row-pick) !important; }
+.ob-grid tbody tr.is-picked { outline: 1px solid var(--focus-edge); outline-offset: -1px; }
+
+// ---------- Stop-loss signal ----------
+.ob-grid tbody tr.is-nosl, .ob-grid tbody tr.is-nosl td { background: var(--sl-none-row); }
+.ob-grid tbody tr.is-nosl:hover td { background: var(--sl-none-row-hover); }
+.ob-grid tbody tr.is-nosl td:first-child { box-shadow: inset 3px 0 0 var(--sl-none); }
+.ob-grid tbody tr.is-nosl td:has(.sl--missing) { background: var(--sl-none-row); }
+
+.dt tbody tr.sev-red td { background: var(--sl-none-row); }
+.dt tbody tr.sev-red:hover td { background: var(--sl-none-row-hover); }
+.dt tbody tr.sev-red td:first-child { box-shadow: inset 3px 0 0 var(--sl-none) !important; }
+.dt tbody tr.sev-amber td { background: var(--sl-warn-row); }
+.dt tbody tr.sev-amber:hover td { background: var(--sl-warn-row-hover); }
+.dt tbody tr.sev-amber td:first-child { box-shadow: inset 3px 0 0 var(--sl-warn) !important; }
+.dt tbody tr.is-rejected td { color: var(--sl-none-text); }
+
+.sl {
+  font-size: 12px;
+  white-space: nowrap;
+  &::before { display: none; }
+  &--missing {
+    display: inline-block;
+    padding: 0 7px;
+    border: 1px solid var(--sl-none-tag-edge);
+    border-radius: 2px;
+    background: var(--sl-none-tag);
+    color: var(--sl-none-tag-ink);
+    font-weight: 600;
+    line-height: 18px;
+    letter-spacing: 0.04em;
+  }
+  &--placed { color: var(--sl-ok); font-weight: 500; }
+  &--placed::before { display: inline; content: '\2713\00a0'; }
+  &--hit { color: var(--sl-warn-text); font-weight: 500; }
+  &--closed, &--stop { color: var(--text-3); }
+}
+
+// Status pills: tags, never solid blocks.
+.pill { font-weight: 500 !important; border-radius: 2px !important; }
+.pill--red, .pill--amber, .pill--green { &::before { display: none !important; } }
+.pill--red { background: var(--sl-none-tag) !important; color: var(--sl-none-tag-ink) !important; box-shadow: inset 0 0 0 1px var(--sl-none-tag-edge) !important; }
+.pill--amber { background: var(--sl-warn-tag) !important; color: var(--sl-warn-text) !important; box-shadow: inset 0 0 0 1px var(--sl-warn-tag-edge) !important; }
+.pill--green { background: transparent !important; color: var(--sl-ok) !important; }
+.pill--grey { background: transparent !important; color: var(--sl-wait) !important; box-shadow: inset 0 0 0 1px var(--line-strong) !important; }
+
+// "No SL" chip and footer count: red text and a fading dot while anything is unprotected.
+.ob-chip--nosl.is-alert {
+  color: var(--sl-none-text) !important;
+  i { color: var(--sl-none-text) !important; font-weight: 600; }
+  &::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--sl-none); vertical-align: 1px; animation: sl-dot 2s ease-in-out infinite; }
+}
+.ob-chip--nosl.is-alert[aria-pressed='true'] { box-shadow: inset 0 -1px 0 var(--sl-none) !important; }
+.ob-foot__alert, .ob-foot__alert b { color: var(--sl-none-text) !important; font-weight: 600; }
+
+// Summary strip: the figure carries the hue, the cell stays grey.
+.an-tile:not([data-zero])[data-tone='red']::before { background: var(--sl-none); }
+.an-tile:not([data-zero])[data-tone='amber']::before { background: var(--sl-warn); }
+.an-tile__text b { color: var(--text-hi); font-weight: 500 !important; }
+
+@keyframes sl-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ob-chip--nosl.is-alert::before { animation: none; }
+}
+
+// =====================================================================================================
+// Order book
+// =====================================================================================================
+.ob-grid td { height: 28px; }
+.ob-grid th { height: 30px; }
+.ob-grid tbody tr:nth-child(even):not(.is-nosl):not(.is-picked) td { background: var(--grid-zebra); }
+.ob-grid tbody tr:not(.is-nosl):not(.is-picked):hover td { background: var(--row-hover); }
+.ob-grid td.num { color: var(--text-hi); }
+.ob-grid .ob-remark { color: var(--text-2) !important; }
+.ob-state--executed { color: var(--text) !important; }
+.ob-state--pending { color: var(--accent-text) !important; }
+.ob-state--rejected { color: var(--sl-none-text) !important; }
+
+// Group header rows: a band with a coloured spine, the name, a count and one line of help.
+.ob-grid tbody tr.ob-group td {
+  height: 34px;
+  padding: 0 !important;
+  background: var(--surface-2) !important;
+  border-left: 0;
+  border-right: 0;
+  border-top: 1px solid var(--line-strong) !important;
+}
+.ob-grid tbody tr.ob-group button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--inset);
+  border: 0;
+  background: transparent;
+  color: var(--text-hi);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 3px 0 0 var(--group-edge, var(--line-strong));
+  &:hover { background: var(--row-hover); }
+  b { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+  i { padding: 0 7px; border-radius: 9px; background: var(--surface-3); color: var(--text-hi); font-family: var(--mono); font-style: normal; font-size: 12px; font-weight: 600; line-height: 18px; }
+  small { overflow: hidden; color: var(--text-2); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+}
+.ob-group__chev { width: 10px; color: var(--text-2); font-size: 12px; }
+.ob-group--nosl { --group-edge: var(--sl-none); }
+.ob-group--nosl button b { color: var(--sl-none-text); }
+.ob-group--nosl button i { background: var(--sl-none-tag); color: var(--sl-none-tag-ink); box-shadow: inset 0 0 0 1px var(--sl-none-tag-edge); }
+.ob-group--working { --group-edge: var(--accent); }
+.ob-group--done { --group-edge: var(--text-3); }
+.ob-group--dead { --group-edge: var(--line-strong); }
+.ob-group--dead button b { color: var(--text-2); }
+
+// By action / By time switch: VS Code segmented toggle.
+.ob-view {
+  display: inline-flex;
+  height: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  overflow: hidden;
+  button {
+    padding: 0 10px;
+    border: 0;
+    background: var(--well);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    & + button { border-left: 1px solid var(--line-strong); }
+    &[aria-pressed='true'] { background: var(--accent-fill); color: var(--accent-ink); }
+    &:hover:not([aria-pressed='true']) { color: var(--text-hi); }
+  }
+}
+
+// =====================================================================================================
+// Order flow: one line per fill, status column never squeezed
+// =====================================================================================================
+.flow__row {
+  grid-template-columns: minmax(16rem, 2fr) minmax(10rem, 1fr) minmax(12rem, 1.2fr) minmax(11rem, auto) !important;
+  align-items: center !important;
+  min-height: 48px;
+  padding: 6px var(--inset) !important;
+  border-bottom: 1px solid var(--grid-line);
+}
+.flow__row, .flow__row--buy, .flow__row--sell { background: var(--grid-bg) !important; box-shadow: none !important; }
+.flow__row:hover { background: var(--row-hover) !important; }
+.flow__row.is-waiting { background: var(--sl-none-row) !important; box-shadow: inset 3px 0 0 var(--sl-none) !important; }
+.flow__main { gap: 2px 8px; }
+.flow__main .sub { color: var(--text-2); font-size: 12px; }
+.flow__cell small, .flow__gap small { color: var(--text-2) !important; font-size: 11px !important; letter-spacing: 0.02em; text-transform: uppercase; }
+.flow__cell .num { color: var(--text-hi) !important; }
+.flow__gap {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: baseline !important;
+  justify-content: flex-end;
+  gap: 8px !important;
+  white-space: nowrap;
+  b { color: var(--text-hi) !important; font-size: 14px !important; }
+  &.is-slow b { color: var(--sl-warn-text) !important; }
+  &.is-waiting b { color: var(--sl-none-text) !important; }
+}
+.flow__row .sym { color: var(--text-hi); }
+
+// =====================================================================================================
+// Analysis and charts: small coloured marks, never large saturated areas
+// =====================================================================================================
+.an-heat__cell {
+  border-radius: 2px !important;
+  background: var(--surface-3) !important;
+  &.l1 { background: color-mix(in srgb, var(--sl-ok) 40%, var(--surface)) !important; }
+  &.l2 { background: color-mix(in srgb, var(--sl-warn) 35%, var(--surface)) !important; }
+  &.l3 { background: color-mix(in srgb, var(--sl-warn) 60%, var(--surface)) !important; }
+  &.l4 { background: color-mix(in srgb, var(--sl-none) 55%, var(--surface)) !important; }
+}
+.an-bars__track { background: var(--surface-3) !important; border-radius: 1px !important;
+  i { background: color-mix(in srgb, var(--accent-text) 55%, var(--surface)) !important; border-radius: 1px !important; }
+  i.is-slow { background: color-mix(in srgb, var(--sl-warn) 60%, var(--surface)) !important; }
+  i.is-waiting { background: color-mix(in srgb, var(--sl-none) 60%, var(--surface)) !important; }
+}
+.bar, .bar--fat { background: var(--surface-3) !important; border-radius: 1px !important; height: 6px !important; }
+.bar i.r { background: color-mix(in srgb, var(--sl-none) 65%, var(--surface)) !important; }
+.bar i.a { background: color-mix(in srgb, var(--sl-warn) 65%, var(--surface)) !important; }
+.bar i.g { background: color-mix(in srgb, var(--sl-ok) 70%, var(--surface)) !important; }
+.bar i.n { background: var(--line-strong) !important; }
+svg circle[stroke-width='16'] { stroke-width: 5px; }
+.coverage svg circle + circle, .an-panel svg circle + circle { opacity: 0.85; }
+
+// =====================================================================================================
+// Grids that hold an action column: the action never falls off the right edge
+// =====================================================================================================
+.core:has(.dt) { overflow-x: auto; }
+.dt td.wrap { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+// A trailing action column stays pinned to the right edge while the rest scrolls under it.
+.tscroll .dt:has(td:last-child .btn) {
+  th:last-child, td:last-child { position: sticky; right: 0; z-index: 1; width: 1%; white-space: nowrap; box-shadow: -1px 0 0 var(--line-strong) !important; }
+  th:last-child { z-index: 2; }
+}
+
+
+// =====================================================================================================
+// VS Code frame: a #3C3C3C window with floating panels, measured from the desk's own VS Code.
+//  - Panels sit 5px apart with a 1px #252526 border and 6px corners.
+//  - Each panel opens with a #303031 header strip, like an editor tab bar; the body is #1E1E1E.
+//  - The activity bar is its own #333333 panel; the status bar ends in a thin #007ACC line.
+// =====================================================================================================
+.app { --sidebar-size: 53px; background: var(--bg) !important; }
+.app > .sidebar {
+  margin: 4px 0 4px 4px;
+  width: 48px !important;
+  border: 1px solid var(--panel-edge) !important;
+  border-radius: 6px;
+  background: var(--activity) !important;
+  .sidebar__group + .sidebar__group { border-top-color: #474747 !important; }
+}
+.workspace { background: var(--bg); }
+
+// Title bar: part of the window, no rule under it.
+.toolbar { background: var(--bg) !important; border-bottom: 0 !important; }
+
+// Window tabs: a panel of its own, styled as the editor tab bar.
+.tbar {
+  margin: 0 4px 0 5px;
+  border: 1px solid var(--panel-edge) !important;
+  border-radius: 6px;
+  background: var(--strip) !important;
+  overflow: hidden;
+}
+.tbar__windows { background: var(--strip) !important; height: 31px !important; }
+.tbar__win {
+  height: 31px !important;
+  background: var(--strip) !important;
+  border-right: 1px solid var(--panel-edge) !important;
+  color: var(--text-2) !important;
+  &[data-active='true'] { background: var(--surface) !important; color: var(--text-hi) !important; box-shadow: none !important; }
+}
+
+// Page area: the grey window shows between panels.
+.main { background: var(--bg) !important; }
+main.content { padding: 5px 4px 5px 5px !important; gap: 5px !important; }
+.overview-grid, .an, .an-grid, .boards, .boards__grid { gap: 5px !important; }
+.head h1, .head p, .head small { color: var(--text) !important; }
+
+// Status bar: grey, closed by the blue line.
+.desk-status {
+  background: var(--bg) !important;
+  border-top: 0 !important;
+  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--text-2) !important;
+  b { color: var(--text) !important; }
+}
+
+// ---------- Panels ----------
+.core, .tray, .cboard, .an-panel, .flow {
+  border: 1px solid var(--panel-edge) !important;
+  border-radius: 6px !important;
+  background: var(--surface) !important;
+}
+.cboard, .an-panel, .core:not(.ob) { overflow: hidden; }
+.core:has(.dt) { overflow-x: auto; }
+// Header strips.
+.core__head, .overview-panel-head, .an-panel__head, .cboard__head, .ob-bar, .incident-results__toolbar, .cd-tools {
+  background: var(--strip) !important;
+  border-bottom: 1px solid var(--panel-edge) !important;
+  color: var(--text) !important;
+  h2, h3 { color: var(--text-hi) !important; font-weight: 500 !important; }
+}
+.ob-bar { border-radius: 5px 5px 0 0; }
+// Footers.
+.overview-panel-foot, .core__foot, .ob-foot { background: var(--side-panel) !important; border-top: 1px solid var(--panel-edge) !important; }
+.ob-foot { border-radius: 0 0 5px 5px; }
+.acct__head { background: var(--side-panel) !important; border-color: var(--panel-edge) !important; }
+
+// Side-panel surfaces: summary strips, filter bands, account-books bar.
+.an-tiles, .metrics, .filters, .boards__bar {
+  border: 1px solid var(--panel-edge) !important;
+  border-radius: 6px !important;
+  background: var(--side-panel) !important;
+  overflow: hidden;
+}
+.an-tile, .metric { background: transparent !important; border-right-color: #333333 !important; }
+
+// ---------- Controls, VS Code Dark+ ----------
+.btn, .sel, select.sel, .search, .ob-search, .ob-filters .sel, .ob-filters .btn, input[type='text'], input[type='search'], input[type='password'], input[type='number'] {
+  background: var(--well) !important;
+  border: 1px solid var(--well) !important;
+  color: var(--text) !important;
+}
+.btn:hover { background: #45494e !important; }
+.btn--primary { background: var(--accent-fill) !important; border-color: var(--accent-fill) !important; color: #ffffff !important;
+  &:hover { background: #1177bb !important; } }
+.cmd { background: var(--well) !important; box-shadow: none !important; border: 1px solid #474747 !important; }
+.feed { border-color: #474747 !important; }
+.ob-view { border-color: var(--well) !important; button { background: var(--well); & + button { border-left-color: #2d2d2d; } &[aria-pressed='true'] { background: var(--accent-fill); color: #fff; } } }
+.ob-tabs button[aria-selected='true'], .ob-chip[aria-pressed='true'] { box-shadow: inset 0 -1px 0 var(--accent) !important; }
+
+// ---------- Grids inside panels ----------
+.dt th, .ob-grid th { background: var(--grid-head) !important; border-color: var(--grid-line) !important; }
+.ob-grid tbody tr.ob-group td { background: var(--side-panel) !important; border-top-color: #333333 !important; }
+.ob-grid tbody tr.is-picked { outline-color: var(--accent); }
+.dt tbody tr.is-selected td { box-shadow: inset 0 0 0 1px var(--accent); }
+
+// =====================================================================================================
+// Tabs, measured from VS Code
+//  Bar #303031, 31px, no separators. Inactive: text only, #9E9E9F. Active: a #1E1E1E tab with 6px
+//  top corners and small outward curves at its foot, label #CCCCCC, close icon #C5C5C5. The close icon
+//  shows on the active tab and on hover. Panel tabs (Problems / Output / Terminal) use the same shape.
+// =====================================================================================================
+.tbar { border-bottom-color: var(--panel-edge) !important; }
+.tbar__windows { height: 31px !important; align-items: flex-end; padding-left: 0 !important; gap: 0 !important; }
+.tbar__win {
+  position: relative;
+  height: 31px !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 6px 6px 0 0 !important;
+  background: transparent !important;
+  color: #9e9e9f !important;
+  box-shadow: none !important;
+  button { height: 31px; padding: 0 4px 0 12px !important; font-size: 13px !important; font-weight: 400 !important; color: inherit !important; }
+  .tbar__x {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin: 0 6px 0 2px;
+    padding: 0 !important;
+    border-radius: 4px;
+    color: #c5c5c5 !important;
+    opacity: 1 !important;
+    visibility: hidden;
+    &:hover { background: #3c3c3c; color: #e0e0e0 !important; }
+  }
+  &:hover { color: #cccccc !important; .tbar__x { visibility: visible; } }
+  &[data-active='true'] {
+    background: var(--surface) !important;
+    color: #cccccc !important;
+    box-shadow: none !important;
+    .tbar__x { visibility: visible; }
+    // Outward curves at the foot, so the tab reads as part of the surface below it.
+    &::before, &::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      width: 6px;
+      height: 6px;
+      pointer-events: none;
+    }
+    &::before { left: -6px; background: radial-gradient(circle at 0 0, transparent 6px, var(--surface) 6.5px); }
+    &::after { right: -6px; background: radial-gradient(circle at 100% 0, transparent 6px, var(--surface) 6.5px); }
+  }
+  &:first-child[data-active='true']::before { display: none; }
+}
+
+// Panel tabs inside header strips: Order book / Trade book, Open / To acknowledge, Client boards / One account.
+.ob-tabs, .seg {
+  display: inline-flex;
+  gap: 2px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.ob-tabs button, .seg button {
+  height: 26px;
+  padding: 0 10px !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: #9e9e9f !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  box-shadow: none !important;
+  &:hover { color: #cccccc !important; }
+  &[aria-selected='true'], &[aria-pressed='true'] { background: var(--surface) !important; color: #cccccc !important; box-shadow: none !important; }
+  i, .count { margin-left: 6px; color: inherit !important; font-style: normal; }
+}
+.seg .glide, .seg--glide .glide { background: var(--surface) !important; border-radius: 4px !important; box-shadow: none !important; }
+:root[data-theme='light'] {
+  .tbar__win { color: #616161 !important; &[data-active='true'] { color: #3b3b3b !important; } .tbar__x { color: #616161 !important; &:hover { background: #e5e5e5; } } }
+  .ob-tabs button, .seg button { color: #616161 !important; &[aria-selected='true'], &[aria-pressed='true'] { color: #3b3b3b !important; } }
+}
+
+// =====================================================================================================
+// Cleanup (docs/ui-cleanup-plan.md)
+// =====================================================================================================
+// B1: no letter avatars for clients or brokers; names are shown in full.
+.avatar, .cl-avatar, .brk { display: none !important; }
+
+// B3: stop-loss coverage as one thin stacked bar and a legend, in place of the donut.
+.cov { display: grid; gap: 12px; width: 100%; }
+.cov__total { margin: 0; color: var(--text-2); font-size: 13px; b { margin-right: 6px; color: var(--text-hi); font-size: 20px; font-weight: 500; } }
+.cov__bar { display: flex; height: 8px !important; overflow: hidden; i { display: block; height: 100%; } }
+.cov__legend {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li { display: grid; grid-template-columns: 14px 1fr 3rem 3rem; align-items: center; height: 28px; border-top: 1px solid var(--grid-line); font-size: 13px; color: var(--text); }
+  li.is-zero { color: var(--text-3); b { color: var(--text-3); } }
+  b { text-align: right; color: var(--text-hi); font-weight: 500; }
+  small { text-align: right; color: var(--text-2); font-size: 12px; }
+}
+.cov__dot { width: 8px; height: 8px; border-radius: 2px; background: var(--line-strong);
+  &--r { background: var(--sl-none); } &--a { background: var(--sl-warn); } &--g { background: var(--sl-ok); } }
+.coverage__body:has(.cov) { display: block !important; }
+
+// B4: P&L and quantities are figures, not signals: neutral ink, the sign says the direction.
+.pnl, .pnl--up, .pnl--down, .acct__pnl { color: var(--text-hi) !important; }
+.qty--long, .qty--short { color: var(--text-hi) !important; }
+.an-panel .cov { width: auto; }
+.an-panel > .cov, .an-panel .cov__legend li { min-width: 0; }
+.cov__legend li { grid-template-columns: 14px minmax(0, 1fr) 2.5rem 3rem; }

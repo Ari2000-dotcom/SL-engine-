@@ -76,7 +76,7 @@ export function Legs({ view, look, token, onAuthLost, onOpen, selected }: Props)
   const SEGS = [
     ['ALL', 'All'],
     ['RED', 'No SL'],
-    ['AMBER', 'Partial / far'],
+    ['AMBER', 'Review'],
     ['GREEN', 'Protected'],
     ['GREY', 'Waiting'],
   ] as const;
@@ -88,13 +88,13 @@ export function Legs({ view, look, token, onAuthLost, onOpen, selected }: Props)
 
   return (
     <>
-      <PageHead title="All open legs" count={`${tot.total} legs`} />
+      <PageHead title="Open legs" />
 
       <div className="an-tiles">
-        <Tile icon={<Layers size={18} />} tone="blue" label="Open legs" value={tot.total} hint={tot.grey ? `${tot.grey} awaiting verification` : 'All verified'} />
-        <Tile icon={<ShieldAlert size={18} />} tone="red" label="No stop-loss" value={tot.red} hint="Missing or invalid" />
-        <Tile icon={<AlertTriangle size={18} />} tone="amber" label="Partial or too far" value={tot.amber} hint="Coverage or trigger issues" />
-        <Tile icon={<ShieldCheck size={18} />} tone="green" label="Protected" value={tot.green} hint={tot.total ? `${Math.round((tot.green / tot.total) * 100)}% of open legs` : 'No open legs'} />
+        <Tile icon={<Layers size={18} />} tone="blue" label="Open legs" value={tot.total} hint={tot.grey ? `${tot.grey} not yet verified` : undefined} />
+        <Tile icon={<ShieldAlert size={18} />} tone="red" label="No SL" value={tot.red} />
+        <Tile icon={<AlertTriangle size={18} />} tone="amber" label="Review" value={tot.amber} />
+        <Tile icon={<ShieldCheck size={18} />} tone="green" label="Protected" value={tot.green} hint={tot.total ? `${Math.round((tot.green / tot.total) * 100)}%` : undefined} />
       </div>
 
       <div className="filters">
@@ -139,9 +139,9 @@ export function Legs({ view, look, token, onAuthLost, onOpen, selected }: Props)
         <div className="core">
           <div className="core__head">
             <h2>
-              {filtered ? 'Filtered legs' : 'All open legs'} <span className="count">{total}</span>
+              {filtered ? 'Filtered' : 'All legs'} <span className="count">{total}</span>
             </h2>
-            <span>{total === 0 ? '0 legs' : `Showing ${from}–${to}`} · loss if hit runs from the average price to the stop trigger</span>
+            <span>{total === 0 ? 'No legs' : `${from}–${to} of ${total}`}</span>
           </div>
           {error && !data ? (
             <Empty title="Could not load legs">{error}</Empty>

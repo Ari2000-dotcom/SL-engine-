@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fetchBook } from '../api';
 import { KIND_LABEL, OPEN_STATES, STATE_LABEL } from '../components/bookParts';
 import { BROKER_NAME, fmtClock, fmtDuration, fmtInt, fmtPrice, fmtRupee } from '../format';
@@ -93,6 +93,33 @@ type TradeRow = Trade & { account: Account; cname: string; c: Contract };
 const statusOf = (o: Order): Exclude<Status, 'all' | 'nosl'> =>
   o.state === 'COMPLETE' ? 'executed' : o.state === 'REJECTED' ? 'rejected' : o.state === 'CANCELLED' ? 'cancelled' : 'pending';
 
+/** Sections of the grouped view, in the order the desk works through them. */
+type Group = 'nosl' | 'working' | 'done' | 'dead';
+const GROUPS: { id: Group; label: string; hint: string }[] = [
+  { id: 'nosl', label: 'Open without stop-loss', hint: 'Filled entries still open with no working stop. Act on these first.' },
+  { id: 'working', label: 'Working', hint: 'Orders still live at the exchange' },
+  { id: 'done', label: 'Executed', hint: 'Filled entries that are protected, closed, or are themselves stops' },
+  { id: 'dead', label: 'Cancelled and rejected', hint: 'No longer live' },
+];
+const groupOf = (o: Row): Group => (o.sl === 'missing' ? 'nosl' : statusOf(o) === 'pending' ? 'working' : statusOf(o) === 'executed' ? 'done' : 'dead');
+const VIEW_KEY = 'slg.ob.view';
+const FOLD_KEY = 'slg.ob.folded';
+const readJson = <T,>(key: string, fallback: T): T => {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? 'null') as T | null;
+    return v ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+const writeJson = (key: string, v: unknown) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(v));
+  } catch {
+    /* storage blocked */
+  }
+};
+
 const STATUS_TABS: [Status, string][] = [
   ['all', 'All'],
   ['pending', 'Pending'],
@@ -120,6 +147,14 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
     return PRESETS.desk.keys;
   });
   const [colMenu, setColMenu] = useState(false);
+  // Grouped by what needs doing (default) or one list by time, as a broker terminal shows it.
+  const [grouped, setGrouped] = useState<boolean>(() => readJson<string>(VIEW_KEY, 'grouped') !== 'time');
+  const [folded, setFolded] = useState<Group[]>(() => readJson<Group[]>(FOLD_KEY, ['dead']));
+  const toggleFold = (g: Group) => {
+    const next = folded.includes(g) ? folded.filter((x) => x !== g) : [...folded, g];
+    setFolded(next);
+    writeJson(FOLD_KEY, next);
+  };
   const cols = colKeys.map((k) => COL_BY_KEY.get(k)!);
   const setCols = (keys: string[]) => {
     setColKeys(keys);
@@ -201,9 +236,11 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
   }, [orders]);
   const shown = status === 'all' ? orders : status === 'nosl' ? orders.filter((o) => o.sl === 'missing') : orders.filter((o) => statusOf(o) === status);
   const tradedValue = trades.reduce((s, t) => s + t.qty * t.price, 0);
+  const sections = grouped && status === 'all' ? GROUPS.map((g) => ({ ...g, rows: shown.filter((o) => groupOf(o) === g.id) })).filter((g) => g.rows.length > 0) : null;
+  const visible = sections ? sections.flatMap((g) => (folded.includes(g.id) ? [] : g.rows)) : shown;
 
   // Arrow keys move the highlighted row, as in a terminal grid.
-  const keys = book === 'orders' ? shown.map((o) => `${o.account.account_id}:${o.broker_order_id}`) : trades.map((t) => `${t.account.account_id}:${t.trade_id}`);
+  const keys = book === 'orders' ? visible.map((o) => `${o.account.account_id}:${o.broker_order_id}`) : trades.map((t) => `${t.account.account_id}:${t.trade_id}`);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!['ArrowDown', 'ArrowUp'].includes(e.key) || ['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return;
@@ -218,6 +255,15 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [keys, picked]);
+
+  const renderRow = (o: Row) => {
+    const k = `${o.account.account_id}:${o.broker_order_id}`;
+    return (
+      <tr key={k} data-k={k} className={`${o.side === 'BUY' ? 'is-buy' : 'is-sell'}${o.sl === 'missing' ? ' is-nosl' : ''}${statusOf(o) === 'cancelled' || statusOf(o) === 'rejected' ? ' is-dead' : ''}${picked === k ? ' is-picked' : ''}`} onClick={() => setPicked(k)}>
+        {cols.map((c) => <td key={c.key} className={c.cls?.(o)} title={c.title?.(o)}>{c.cell(o)}</td>)}
+      </tr>
+    );
+  };
 
   if (loading && !data) return <div className="skeleton" aria-busy="true"><div style={{ height: '14rem' }} /></div>;
   if (error && !data) return <div className="banner banner--warn" role="alert"><span className="banner__text"><strong>Could not load the order book.</strong> {error}</span></div>;
@@ -248,6 +294,13 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
             <option value="BUY">Buy</option>
             <option value="SELL">Sell</option>
           </select>
+          {book === 'orders' && (
+            <div className="ob-view" role="group" aria-label="Arrange orders">
+              {([['grouped', 'By action'], ['time', 'By time']] as const).map(([id, label]) => (
+                <button key={id} type="button" aria-pressed={grouped === (id === 'grouped')} onClick={() => { setGrouped(id === 'grouped'); writeJson(VIEW_KEY, id); }}>{label}</button>
+              ))}
+            </div>
+          )}
           <div className="ob-cols" ref={colsRef}>
             <button type="button" className="btn" aria-expanded={colMenu} onClick={() => setColMenu((v) => !v)}>Columns</button>
             {colMenu && (
@@ -278,14 +331,26 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
               </tr>
             </thead>
             <tbody>
-              {shown.map((o) => {
-                const k = `${o.account.account_id}:${o.broker_order_id}`;
-                return (
-                  <tr key={k} data-k={k} className={`${o.side === 'BUY' ? 'is-buy' : 'is-sell'}${o.sl === 'missing' ? ' is-nosl' : ''}${statusOf(o) === 'cancelled' || statusOf(o) === 'rejected' ? ' is-dead' : ''}${picked === k ? ' is-picked' : ''}`} onClick={() => setPicked(k)}>
-                    {cols.map((c) => <td key={c.key} className={c.cls?.(o)} title={c.title?.(o)}>{c.cell(o)}</td>)}
-                  </tr>
-                );
-              })}
+              {sections
+                ? sections.map((g) => {
+                    const open = !folded.includes(g.id);
+                    return (
+                      <Fragment key={g.id}>
+                        <tr className={`ob-group ob-group--${g.id}`}>
+                          <td colSpan={cols.length}>
+                            <button type="button" aria-expanded={open} onClick={() => toggleFold(g.id)}>
+                              <span className="ob-group__chev" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                              <b>{g.label}</b>
+                              <i>{g.rows.length}</i>
+                              <small>{g.hint}</small>
+                            </button>
+                          </td>
+                        </tr>
+                        {open && g.rows.map(renderRow)}
+                      </Fragment>
+                    );
+                  })
+                : shown.map(renderRow)}
             </tbody>
           </table>
         ) : (

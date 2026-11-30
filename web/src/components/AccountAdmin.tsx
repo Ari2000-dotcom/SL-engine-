@@ -235,7 +235,7 @@ export function ManagedList({ token, rows, clients, now, onChanged }: { token: s
           <h2>
             Accounts you added <span className="count">{rows.length}</span>
           </h2>
-          <span>Accounts that sign in by themselves need nothing daily; the others need a fresh Zerodha token each morning</span>
+          <span>Auto sign-in accounts need nothing daily. Others need a fresh Zerodha token each morning.</span>
         </div>
         {rows.length === 0 ? (
           <p className="acct__none">No accounts added yet. Use Add account to connect the first one.</p>
@@ -247,8 +247,9 @@ export function ManagedList({ token, rows, clients, now, onChanged }: { token: s
                   <div className="mlist__who">
                     <b>{name(r.client_id)}</b>
                     <small>
-                      {BROKER_NAME[r.broker as Broker] ?? r.broker} · {r.account_id}
-                      {r.label ? ` · ${r.label}` : ''}
+                      {BROKER_NAME[r.broker as Broker] ?? r.broker}
+                      {r.login ? ` · ${r.login}` : ''}
+                      {r.label && r.label !== (BROKER_NAME[r.broker as Broker] ?? r.broker) ? ` · ${r.label}` : ''}
                     </small>
                   </div>
                   {r.auto_login ? (

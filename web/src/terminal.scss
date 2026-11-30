@@ -896,3 +896,186 @@ input:focus-visible, select:focus-visible, .search:focus-within { outline: 1px s
 .acct__figs { flex: 1 1 auto; justify-content: flex-end; min-width: 0; overflow: hidden; flex-wrap: nowrap; > * { flex: none; } }
 .acct__name { display: inline-flex; flex-direction: row; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; flex: 0 1 auto; small { overflow: hidden; text-overflow: ellipsis; } }
 .acct__figs { flex: 0 0 auto; margin-left: auto; overflow: visible; }
+
+// =====================================================================================================
+// Summary strip. The four big stat cards on Overview, All open legs, Incidents, Accounts, Analysis and
+// Account books become one ruled band, one line per figure, as on a dealer terminal:
+//   ▌No stop-loss   3   Missing or invalid
+// Cells size to their content and sit from the left, so on a wide or 4K screen the figures stay
+// together instead of being stretched a metre apart. A coloured value and edge mean "look here";
+// a zero stays grey.
+// =====================================================================================================
+.an-tiles, .an-tiles--compact {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 0 !important;
+  padding: 0 !important;
+  border: 1px solid var(--line);
+  background: #181818;
+}
+.an-tiles--compact { margin: 6px 8px; }
+.an-tile, .an-tiles--compact .an-tile {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 12rem;
+  max-width: 26rem;
+  height: 32px;
+  padding: 0 14px 0 12px !important;
+  gap: 0;
+  border: 0 !important;
+  border-right: 1px solid var(--line) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.an-tile__icon { display: none !important; }
+.an-tile__text {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+  small { display: inline; font-size: 13px; color: var(--text-2); }
+  b, .an-tiles--compact & b { display: inline; font-size: 16px; font-weight: 600; letter-spacing: 0; color: var(--text); }
+  em { overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--text-3); }
+}
+// Tone edge on the left of each cell; only shown when the figure is not zero.
+.an-tile::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2px; background: transparent; }
+.an-tile:not([data-zero])[data-tone='red']::before { background: var(--red); }
+.an-tile:not([data-zero])[data-tone='amber']::before { background: var(--amber); }
+.an-tile:not([data-zero])[data-tone='red'] b { color: var(--red); }
+.an-tile:not([data-zero])[data-tone='amber'] b { color: var(--amber); }
+.an-tile[data-zero] b { color: var(--text-2); }
+
+// Filter band and empty states: lower, so the grid starts higher on the screen.
+.filters { padding: 4px 6px !important; gap: 6px !important; background: #181818 !important; border-color: var(--line) !important; }
+.empty { min-height: 72px; padding: 10px var(--gut); gap: 3px;
+  .empty__icon { width: 26px; height: 26px; margin-bottom: 2px; svg { width: 16px; height: 16px; } }
+  h3 { font-size: 14px; font-weight: 600; }
+  p { font-size: 13px; color: var(--text-2); }
+}
+
+// Accounts editor: each broker account shows its own login code, so two Angel One logins under
+// one name can be told apart, plus the control that moves an account to its own client.
+.cd-login { font-family: var(--mono, Consolas, monospace); font-size: 13px; color: var(--text); padding: 0 6px; border: 1px solid var(--line-strong); background: #181818; }
+.cd-chip__login { font-weight: 400; font-family: var(--mono, Consolas, monospace); font-size: 12px; color: var(--text-2); margin-left: 2px; }
+.cd-move__open { margin-top: 6px; width: 100%; justify-content: center; }
+.cd-move { margin-top: 8px; padding: 8px; border: 1px solid var(--line-strong); background: #181818; display: grid; gap: 8px; }
+.cd-move__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 8px; .sel, input { width: 100%; } }
+.cd-move__actions { display: flex; align-items: center; gap: 6px; small { flex: 1; color: var(--text-3); font-size: 12px; } }
+
+// =====================================================================================================
+// Spacing system. One 4px scale for the whole desk, replacing the mix of 6/7/10/14/16px insets that
+// each panel had picked for itself. Three rules:
+//   1. Everything inside a panel starts at the same left edge (--inset): headers, toolbars, the first
+//      table column, list rows, footers. Text in a panel header lines up with the column below it.
+//   2. Sections on a page are --stack apart, and the page has --stack of padding all round.
+//   3. Bars (panel headers, toolbars, footers) are one line high: title and subtitle share the line.
+// =====================================================================================================
+:root {
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --inset: 10px;
+  --stack: 8px;
+  --bar-h: 32px;
+  --gut: var(--inset);
+  --gap: var(--stack);
+}
+
+// ---------- Page frame ----------
+main.content { padding: var(--stack) !important; gap: var(--stack) !important; }
+.overview-grid, .an, .an-grid, .boards, .boards__grid { gap: var(--stack) !important; }
+.head { min-height: 24px; }
+.head p { margin: 0; }
+
+// ---------- Bars: panel headers, toolbars, footers ----------
+.core__head, .overview-panel-head, .incident-results__toolbar, .cd-tools, .core__tools, .boards__bar, .filters {
+  min-height: var(--bar-h);
+  padding: var(--sp-1) var(--inset) !important;
+  gap: var(--sp-2) var(--sp-3) !important;
+}
+.ob-bar { padding: 2px var(--inset) !important; }
+.overview-panel-head, .core__head { flex-wrap: nowrap; }
+// Title and subtitle on one line; the subtitle drops away before the bar wraps.
+.overview-panel-head > div, .an-panel__head > div, .core__head > div:first-child {
+  display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; overflow: hidden; white-space: nowrap;
+  p { margin: 0 !important; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-size: 12px; }
+}
+.overview-panel-head h2 { font-size: 13px; font-weight: 600; letter-spacing: 0; }
+.overview-panel-foot, .core__foot, .ob-foot { padding: var(--sp-1) var(--inset) !important; min-height: 26px; align-items: center; }
+
+// ---------- Grids: first and last column on the panel's inset ----------
+.dt th:first-child, .dt td:first-child { padding-left: var(--inset) !important; }
+.dt th:last-child, .dt td:last-child { padding-right: var(--inset) !important; }
+
+// ---------- Analysis panels: header bar + inset body, like every other panel ----------
+.an-panel { padding: 0 0 var(--inset) !important; gap: var(--inset) !important; }
+.an-panel__head {
+  align-items: center !important;
+  min-height: var(--bar-h);
+  padding: var(--sp-1) var(--inset);
+  border-bottom: 1px solid var(--line);
+  background: #181818;
+  h2 { font-size: 13px; font-weight: 600; }
+}
+.an-panel > :not(.an-panel__head) { margin-inline: var(--inset); }
+.coverage__body { padding: var(--inset) !important; }
+
+// ---------- Connections: the three figures become the same one-line strip as the other pages ----------
+.metrics {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 0 !important;
+  border: 1px solid var(--line);
+  background: #181818;
+}
+.metric {
+  position: relative;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: baseline;
+  flex: 0 1 auto;
+  gap: 10px !important;
+  min-width: 12rem;
+  height: var(--bar-h);
+  padding: 0 var(--sp-3) !important;
+  border: 0 !important;
+  border-right: 1px solid var(--line) !important;
+  background: transparent !important;
+  white-space: nowrap;
+  > * { margin: 0 !important; align-self: center; }
+  .metric__icon { display: none !important; }
+  h2 { font-size: 13px; font-weight: 400; color: var(--text-2); }
+  .metric__value { font-size: 16px !important; line-height: 1; }
+  .metric__detail { font-size: 12px !important; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+}
+.metrics > .metric:first-child, .an-tiles > .an-tile:first-child { padding-left: var(--inset) !important; }
+.an-tile, .an-tiles--compact .an-tile { padding: 0 var(--sp-3) !important; }
+.an-tiles--compact { margin: var(--stack) var(--inset); }
+
+// ---------- Lists and forms ----------
+.mlist > li { padding: var(--sp-2) var(--inset) !important; }
+.mlist__row { gap: var(--sp-2) var(--sp-3) !important; }
+.risk-form { padding: var(--inset) !important; gap: var(--sp-2) !important; }
+.risk-rule { padding: var(--sp-1) var(--inset) var(--inset) !important; }
+.risk-grid { gap: var(--sp-2) var(--sp-3) !important; }
+.form-actions { gap: var(--sp-2); }
+
+// ---------- Account books ----------
+.cboard__head { padding: var(--sp-1) var(--inset) !important; min-height: var(--bar-h); }
+.acct__head { padding: var(--sp-1) var(--inset) !important; }
+.acct__none, .acct__notice { padding: var(--sp-1) var(--inset) !important; }
+
+// ---------- Order flow: columns sized to their content, not stretched across the screen ----------
+.flow__row {
+  grid-template-columns: minmax(15rem, 26rem) minmax(10rem, 14rem) minmax(12rem, 18rem) minmax(0, 1fr) !important;
+  gap: var(--sp-3) !important;
+  padding: var(--sp-1) var(--inset) !important;
+}
+.flow__cell { align-items: flex-start; text-align: left; .num { text-align: left; } }
+.flow__gap { grid-column: 4; justify-self: end; }
+
+// ---------- Side panels ----------
+.drawer__head { padding: var(--inset) var(--sp-3) !important; gap: var(--sp-2) !important; }
+.drawer__body { padding: var(--sp-3) !important; gap: var(--sp-3) !important; }

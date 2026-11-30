@@ -61,10 +61,10 @@ export function Incidents({ view, now, look, onAck, ackBusy, onOpen, selected }:
     <>
       <PageHead title="Incidents" />
       <div className="an-tiles">
-        <Tile icon={<AlertTriangle size={18} />} tone={critical ? 'red' : 'green'} label="Open incidents" value={open.length} hint={critical ? `${critical} critical` : 'None critical'} />
-        <Tile icon={<BellRing size={18} />} tone={unseen.length ? 'amber' : 'green'} label="To acknowledge" value={unseen.length} hint={open.length ? `Oldest open ${fmtDuration(longest)}` : 'Nothing waiting'} />
+        <Tile icon={<AlertTriangle size={18} />} tone={critical ? 'red' : 'green'} label="Open incidents" value={open.length} hint={critical ? `${critical} with no SL` : undefined} />
+        <Tile icon={<BellRing size={18} />} tone={unseen.length ? 'amber' : 'green'} label="To acknowledge" value={unseen.length} hint={open.length ? `oldest ${fmtDuration(longest)}` : undefined} />
         <Tile icon={<CheckCircle2 size={18} />} tone="green" label="Closed today" value={closed.length} hint={`${fixed.length} stop placed`} />
-        <Tile icon={<Timer size={18} />} tone="blue" label="Avg time to fix" value={avgFix === null ? '—' : fmtDuration(avgFix)} hint="Unprotected until SL placed" />
+        <Tile icon={<Timer size={18} />} tone="blue" label="Avg time to SL" value={avgFix === null ? '—' : fmtDuration(avgFix)} />
       </div>
       <section className="core incident-results" aria-label="Incident queue">
         <header className="incident-results__toolbar">
@@ -76,8 +76,8 @@ export function Incidents({ view, now, look, onAck, ackBusy, onOpen, selected }:
           />
           {tab !== 'closed' && rows.length > 0 && (
             <ul className="legend" aria-label="Incident severity">
-              <li><i className="sw sw--red" aria-hidden="true" />Critical</li>
-              <li><i className="sw sw--amber" aria-hidden="true" />Needs review</li>
+              <li><i className="sw sw--red" aria-hidden="true" />No SL</li>
+              <li><i className="sw sw--amber" aria-hidden="true" />Review</li>
             </ul>
           )}
         </header>

@@ -100,16 +100,16 @@ function AccountSection({ item, q, token, onAuthLost, onOpen, selected, onPick }
         </span>
         <button type="button" className="acct__name" onClick={() => onPick(a.account_id)} title="Open this account on its own">
           <b>{BROKER_NAME[a.broker]}</b>
-          <small>{a.account_id}</small>
+          {a.label && a.label !== BROKER_NAME[a.broker] && a.label !== a.account_id && <small>{a.label}</small>}
         </button>
         <ConnectionPill status={a.status} />
         <span className="acct__figs">
           {book && (
             <>
-              {bad > 0 && <b className="t-red" title={waiting > 0 ? `${waiting} more awaiting verification` : undefined}>{bad} need attention</b>}
+              {bad > 0 && <b className="t-red" title={waiting > 0 ? `${waiting} more awaiting verification` : undefined}>{bad} with problems</b>}
               {a.status === 'OK' && legs.length > 0 && bad === 0 && <b className="t-green">all protected</b>}
               {open.length > 0 && <span title="Working orders, mostly stop-losses">{open.length} open</span>}
-              {legs.length > 0 && <b className={`num ${pnl >= 0 ? 't-green' : 't-red'}`}>{fmtSigned(pnl)}</b>}
+              {legs.length > 0 && <b className="num acct__pnl" title="Open P&L">{fmtSigned(pnl)}</b>}
             </>
           )}
         </span>
@@ -165,7 +165,7 @@ export function ClientBoard({ client, items, token, onAuthLost, onOpen, selected
           />
         </div>
         {down > 0 && <span className="badge badge--down">{down} down</span>}
-        {problems > 0 && <span className={`badge ${critical ? 'badge--red' : 'badge--amber'}`}>{problems} need review</span>}
+        {problems > 0 && <span className={`badge ${critical ? 'badge--red' : 'badge--amber'}`}>{critical ? `${critical} no SL` : `${problems} to review`}</span>}
         {client.grey > 0 && <span className="badge">{client.grey} unverified</span>}
         {connecting > 0 && <span className="badge">{connecting} connecting</span>}
         {problems === 0 && client.grey === 0 && down === 0 && connecting === 0 && client.green > 0 && <span className="badge badge--ok">Protected</span>}

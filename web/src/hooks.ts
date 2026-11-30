@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { wsUrl } from './api';
-import type { Account, Incident, StateView } from './types';
+import { AuthExpired, refreshSession, wsUrl } from './api';
+import type { Account, Incident, Session, StateView } from './types';
 
 export type Link = 'connecting' | 'live' | 'down';
 
@@ -210,4 +210,82 @@ export function useDebounced<T>(value: T, ms = 250): T {
     return () => window.clearTimeout(id);
   }, [value, ms]);
   return v;
+}
+
+// Renew well inside the server's 12 hour token life, so a missed tick or two never signs anyone out.
+const RENEW_EVERY_MS = 20 * 60 * 1000;
+
+/**
+ * Keeps the desk awake: renews the sign-in on a timer (and whenever the tab comes back into view or
+ * the network returns), and holds a screen wake lock so the monitor never dims or locks while the
+ * desk is open. Returns whether the screen lock is currently held.
+ */
+export function useStayAwake(session: Session, onRenewed: (s: Session) => void, onAuthLost: () => void): boolean {
+  const [screenAwake, setScreenAwake] = useState(false);
+  const tokenRef = useRef(session.token);
+  tokenRef.current = session.token;
+  const renewed = useRef(onRenewed);
+  renewed.current = onRenewed;
+  const lost = useRef(onAuthLost);
+  lost.current = onAuthLost;
+
+  useEffect(() => {
+    let stop = false;
+    let last = Date.now();
+    const renew = async () => {
+      try {
+        const next = await refreshSession(tokenRef.current);
+        if (stop) return;
+        last = Date.now();
+        renewed.current(next);
+      } catch (e) {
+        if (!stop && e instanceof AuthExpired) lost.current();
+        /* network trouble: the next tick tries again, the token still has hours left */
+      }
+    };
+    void renew(); // a token restored from storage may be old, so renew right away
+    const id = window.setInterval(() => void renew(), RENEW_EVERY_MS);
+    // A laptop lid or a sleeping tab skips timers; catch up as soon as it is back.
+    const wake = () => {
+      if (document.visibilityState === 'visible' && Date.now() - last > 60_000) void renew();
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    return () => {
+      stop = true;
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+    };
+  }, []);
+
+  useEffect(() => {
+    type Sentinel = { released: boolean; release: () => Promise<void>; addEventListener: (t: 'release', f: () => void) => void };
+    const wl = (navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<Sentinel> } }).wakeLock;
+    if (!wl) return;
+    let stop = false;
+    let lock: Sentinel | null = null;
+    const take = async () => {
+      if (stop || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
+      try {
+        lock = await wl.request('screen');
+        if (stop) return void lock.release();
+        setScreenAwake(true);
+        lock.addEventListener('release', () => setScreenAwake(false));
+      } catch {
+        setScreenAwake(false); // refused (battery saver, policy); the desk still works
+      }
+    };
+    void take();
+    // The browser drops the lock whenever the tab is hidden; take it back on return.
+    const onVis = () => void take();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      stop = true;
+      document.removeEventListener('visibilitychange', onVis);
+      void lock?.release();
+    };
+  }, []);
+
+  return screenAwake;
 }

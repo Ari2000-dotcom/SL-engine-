@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Activity, AlertTriangle, ShieldCheck, Timer, Zap } from 'lucide-react';
-import { BROKER_NAME, fmtDuration, fmtInt } from '../format';
+import { BROKER_NAME, STATUS_LABEL, fmtDuration, fmtInt } from '../format';
 import { useFlowRows, type FlowRow } from './Flow';
 import type { Page } from '../components/Shell';
 import type { Incident, StateView } from '../types';
@@ -32,12 +32,12 @@ const slotLabel = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}
 
 export function Tile({ icon, tone, label, value, hint }: { icon: ReactNode; tone: string; label: string; value: ReactNode; hint?: ReactNode }) {
   return (
-    <div className="an-tile">
+    <div className="an-tile" data-tone={tone} data-zero={value === 0 || value === '0' || value === '—' ? '' : undefined}>
       <span className={`an-tile__icon an-tile__icon--${tone}`} aria-hidden="true">{icon}</span>
-      <div>
+      <div className="an-tile__text">
         <small>{label}</small>
         <b className="num">{value}</b>
-        {hint && <em>{hint}</em>}
+        {hint && <em title={typeof hint === 'string' ? hint : undefined}>{hint}</em>}
       </div>
     </div>
   );
@@ -97,38 +97,29 @@ function Heatmap({ rows, accounts, now }: { rows: FlowRow[]; accounts: StateView
   );
 }
 
+/** Open legs by stop-loss state: one thin stacked bar and a four-row legend. */
 export function Donut({ totals }: { totals: StateView['totals'] }) {
   const parts = [
-    { key: 'Protected', n: totals.green, color: 'var(--green)' },
-    { key: 'Needs review', n: totals.amber, color: 'var(--amber)' },
-    { key: 'Unprotected', n: totals.red, color: 'var(--red)' },
-    { key: 'Waiting', n: totals.grey, color: 'var(--surface-3)' },
+    { key: 'No SL', n: totals.red, tone: 'r' },
+    { key: 'Review', n: totals.amber, tone: 'a' },
+    { key: 'Protected', n: totals.green, tone: 'g' },
+    { key: 'Waiting', n: totals.grey, tone: 'n' },
   ];
   const sum = parts.reduce((s, p) => s + p.n, 0);
-  const R = 52;
-  const C = 2 * Math.PI * R;
-  let offset = 0;
+  const pct = (n: number) => (sum ? Math.round((n / sum) * 100) : 0);
   return (
-    <div className="an-donut">
-      <svg viewBox="0 0 140 140" width="150" height="150" role="img" aria-label={`${sum} open legs by stop-loss status`}>
-        <circle cx="70" cy="70" r={R} fill="none" stroke="var(--surface-2)" strokeWidth="16" />
-        {sum > 0 &&
-          parts.map((p) => {
-            const len = (p.n / sum) * C;
-            const el = <circle key={p.key} cx="70" cy="70" r={R} fill="none" stroke={p.color} strokeWidth="16" strokeDasharray={`${Math.max(0, len - 1.5)} ${C}`} strokeDashoffset={-offset} transform="rotate(-90 70 70)" />;
-            offset += len;
-            return el;
-          })}
-        <text x="70" y="68" textAnchor="middle" className="an-donut__n">{fmtInt(sum)}</text>
-        <text x="70" y="85" textAnchor="middle" className="an-donut__l">open legs</text>
-      </svg>
-      <ul>
+    <div className="cov">
+      <p className="cov__total"><b className="num">{fmtInt(sum)}</b> open legs</p>
+      <div className="bar cov__bar" role="img" aria-label={parts.map((p) => `${p.n} ${p.key}`).join(', ')}>
+        {parts.map((p) => (p.n > 0 ? <i key={p.key} className={p.tone} style={{ width: `${(p.n / sum) * 100}%` }} /> : null))}
+      </div>
+      <ul className="cov__legend">
         {parts.map((p) => (
-          <li key={p.key}>
-            <i style={{ background: p.color }} aria-hidden="true" />
+          <li key={p.key} className={p.n === 0 ? 'is-zero' : undefined}>
+            <i className={`cov__dot cov__dot--${p.tone}`} aria-hidden="true" />
             <span>{p.key}</span>
             <b className="num">{p.n}</b>
-            <small className="num">{sum ? Math.round((p.n / sum) * 100) : 0}%</small>
+            <small className="num">{pct(p.n)}%</small>
           </li>
         ))}
       </ul>
@@ -159,7 +150,7 @@ function Bars({ rows, now, mode }: { rows: FlowRow[]; now: number; mode: 'delay'
         const v = mode === 'delay' ? i.worst : i.n;
         return (
           <li key={i.symbol}>
-            <span className="an-bars__name" title={i.symbol}>{i.symbol}</span>
+            <span className="an-bars__name" title={i.symbol}><ContractLabel symbol={i.symbol} /></span>
             <span className="an-bars__track"><i className={i.waiting ? 'is-waiting' : i.worst > 10 ? 'is-slow' : ''} style={{ width: `${Math.max(3, (v / max) * 100)}%` }} /></span>
             <b className="num">{mode === 'delay' ? fmtDuration(i.worst) : i.n}</b>
           </li>
@@ -169,12 +160,13 @@ function Bars({ rows, now, mode }: { rows: FlowRow[]; now: number; mode: 'delay'
   );
 }
 
-function Alerts({ incidents, now, onNav }: { incidents: Incident[]; now: number; onNav: (p: Page) => void }) {
+function Alerts({ incidents, now, onNav, names }: { incidents: Incident[]; now: number; onNav: (p: Page) => void; names: Map<string, string> }) {
+  const clientName = (id: string) => names.get(id) ?? id;
   const open = incidents.filter((i) => !i.resolved_at).slice(0, 4);
   return (
     <>
       {open.length === 0 ? (
-        <p className="acct__none">No open stop-loss alerts.</p>
+        <p className="acct__none">No open alerts.</p>
       ) : (
         <ul className="an-alerts">
           {open.map((i) => (
@@ -182,14 +174,14 @@ function Alerts({ incidents, now, onNav }: { incidents: Incident[]; now: number;
               <span className="an-alerts__icon" aria-hidden="true"><AlertTriangle size={16} /></span>
               <span>
                 <b><ContractLabel symbol={i.symbol} /></b>
-                <small>{i.current_status.replace(/_/g, ' ').toLowerCase()} · {i.client_id}</small>
+                <small>{STATUS_LABEL[i.current_status]} · {clientName(i.client_id)}</small>
               </span>
               <em className="num">{fmtDuration((now - new Date(i.opened_at).getTime()) / 1000)}</em>
             </li>
           ))}
         </ul>
       )}
-      <button type="button" className="btn an-alerts__all" onClick={() => onNav('incidents')}>Review all alerts</button>
+      <button type="button" className="btn an-alerts__all" onClick={() => onNav('incidents')}>All incidents</button>
     </>
   );
 }
@@ -218,20 +210,19 @@ export function Analysis({ view, now, token, onAuthLost, onNav }: Props) {
       <div className="an-tiles">
         <Tile icon={<Zap size={18} />} tone="blue" label="Executed today" value={fmtInt(rows.length)} hint={`${stats.placed} with a stop placed`} />
         <Tile icon={<Timer size={18} />} tone="green" label="Average time to SL" value={stats.avg === null ? '—' : fmtDuration(stats.avg)} hint={stats.within === null ? 'No stops placed yet' : `${stats.within}% within 10 s`} />
-        <Tile icon={<Activity size={18} />} tone="amber" label="Slowest" value={stats.slowest ? fmtDuration(stats.slowest.d) : '—'} hint={stats.slowest?.r.entry.symbol} />
-        <Tile icon={stats.waiting ? <AlertTriangle size={18} /> : <ShieldCheck size={18} />} tone={stats.waiting ? 'red' : 'green'} label="Waiting for SL now" value={stats.waiting} hint={stats.waiting ? 'Fills with no stop yet' : 'Every open fill has a stop'} />
+        <Tile icon={<Activity size={18} />} tone="amber" label="Slowest" value={stats.slowest ? fmtDuration(stats.slowest.d) : '—'} hint={stats.slowest ? <ContractLabel symbol={stats.slowest.r.entry.symbol} /> : undefined} />
+        <Tile icon={stats.waiting ? <AlertTriangle size={18} /> : <ShieldCheck size={18} />} tone={stats.waiting ? 'red' : 'green'} label="Waiting for SL now" value={stats.waiting} />
       </div>
 
       <div className="an-grid">
-        <Panel title="Time to stop-loss by hour" sub="Worst gap between execution and stop-loss, per account, in half-hour slots (IST)" className="an-grid__wide">
+        <Panel title="Time to stop-loss by hour" sub="Worst gap from fill to SL, per half hour (IST)" className="an-grid__wide">
           {view.accounts.length === 0 ? <p className="acct__none">Connect a broker to see this.</p> : <Heatmap rows={rows} accounts={view.accounts} now={now} />}
         </Panel>
-        <Panel title="Stop-loss coverage" sub="All open legs by status">
+        <Panel title="Stop-loss coverage">
           <Donut totals={view.totals} />
         </Panel>
         <Panel
           title="Slowest instruments"
-          sub={mode === 'delay' ? 'Longest wait for a stop-loss today' : 'Most executions today'}
           className="an-grid__wide"
           actions={
             <div className="seg" role="group" aria-label="Bar chart measure">
@@ -242,8 +233,8 @@ export function Analysis({ view, now, token, onAuthLost, onNav }: Props) {
         >
           <Bars rows={rows} now={now} mode={mode} />
         </Panel>
-        <Panel title="Unusual activity" sub="Open stop-loss alerts">
-          <Alerts incidents={view.incidents} now={now} onNav={onNav} />
+        <Panel title="Open alerts">
+          <Alerts incidents={view.incidents} now={now} onNav={onNav} names={new Map(view.overview.map((c) => [c.client_id, c.name]))} />
         </Panel>
       </div>
     </div>

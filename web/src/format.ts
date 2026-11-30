@@ -33,7 +33,7 @@ export const BROKER_NAME: Record<Broker, string> = { KOTAK: 'Kotak Neo', ZERODHA
 export const STATUS_LABEL: Record<LegStatus, string> = {
   GRACE: 'Just opened',
   PROTECTED: 'Protected',
-  NO_SL: 'No stop-loss',
+  NO_SL: 'No SL',
   SL_REJECTED: 'SL rejected',
   SL_CANCELLED: 'SL cancelled',
   PARTIAL_SL: 'Partial SL',

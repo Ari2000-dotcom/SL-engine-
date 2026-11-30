@@ -90,8 +90,9 @@ function useSort<T>(rows: T[], by: Record<string, (r: T) => string | number>) {
   }, [rows, sort]);
   const toggle = (key: string) =>
     setSort((s) => (s?.key !== key ? { key, dir: 'asc' } : s.dir === 'asc' ? { key, dir: 'desc' } : null));
-  const th = (key: string, label: string, num = false) => (
+  const th = (key: string, label: string, num = false, hint?: string) => (
     <th
+      title={hint}
       className={`sortable ${num ? 'num' : ''}`}
       onClick={() => toggle(key)}
       aria-sort={sort?.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
@@ -142,7 +143,7 @@ export function IncidentsTable(props: {
             {th('symbol', 'Instrument')}
             {!compact && <th>Reason</th>}
             {!compact && th('opened', 'Opened')}
-            {th('dur', compact ? 'Age' : 'Unprotected', true)}
+            {th('dur', compact ? 'Age' : 'Open for', true)}
             <th>Action</th>
           </tr>
         </thead>
@@ -242,7 +243,7 @@ export function LegsTable({
             {th('ltp', 'LTP', true)}
             {th('sl', 'SL trigger', true)}
             {th('slq', 'SL qty', true)}
-            {th('loss', 'Loss if hit', true)}
+            {th('loss', 'Loss if hit', true, 'From the average price to the stop trigger')}
             <th>Note</th>
           </tr>
         </thead>
@@ -306,7 +307,7 @@ export function ClientsTable({ rows, onPick }: { rows: ClientOverview[]; onPick?
             {th('client', 'Client')}
             <th>Coverage</th>
             {th('red', 'No SL', true)}
-            {th('amber', 'Needs review', true)}
+            {th('amber', 'Review', true)}
             {th('green', 'Protected', true)}
             <th className="num">Waiting</th>
             {th('down', 'Feeds down', true)}

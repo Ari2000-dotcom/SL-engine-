@@ -25,6 +25,7 @@ const LOGIN_WINDOW_SECS: i64 = 60;
 pub fn router(state: Shared) -> Router {
     Router::new()
         .route("/api/login", post(login))
+        .route("/api/session/refresh", post(refresh))
         .route("/api/state", get(get_state))
         .route("/api/legs", get(get_legs))
         .route("/api/accounts/:id/book", get(get_book))
@@ -35,6 +36,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/admin/accounts/:id/credentials", get(crate::creds::get).put(crate::creds::put))
         .route("/api/admin/clients/:id", put(crate::accounts::update_client))
         .route("/api/admin/accounts/:id/label", put(crate::accounts::update_label))
+        .route("/api/admin/accounts/:id/client", put(crate::accounts::move_account))
         .route("/api/admin/accounts/:id/session", put(crate::accounts::set_session))
         .route("/ws", get(ws))
         .with_state(state)
@@ -99,6 +101,15 @@ async fn login(State(s): State<Shared>, body: Result<Json<LoginReq>, JsonRejecti
             record_failure(&s, &key);
             err(StatusCode::UNAUTHORIZED, "Wrong username or password")
         }
+    }
+}
+
+/// Swap a valid token for a fresh one. The open desk calls this on a timer, so a monitor left on
+/// all day stays signed in; a closed tab simply stops renewing and its token runs out.
+async fn refresh(State(s): State<Shared>, user: AuthUser) -> Response {
+    match s.auth.renew(&user) {
+        Some((token, user)) => (StatusCode::OK, Json(json!({ "token": token, "user": user }))).into_response(),
+        None => err(StatusCode::UNAUTHORIZED, "Sign in again"),
     }
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Building2, Check, Link2, Pencil, Plug, ShieldAlert, Users, X } from 'lucide-react';
-import { fetchManaged, updateAccountLabel, updateClient, type ManagedAccount } from '../api';
+import { ArrowRightLeft, Building2, Check, Link2, Pencil, Plug, ShieldAlert, Users, X } from 'lucide-react';
+import { fetchManaged, moveAccount, updateAccountLabel, updateClient, type ManagedAccount } from '../api';
 import { CredentialsEditor } from '../components/Credentials';
 import { ConnectionPill } from '../components/StatusPill';
 import { initials } from '../components/bookParts';
@@ -22,13 +22,13 @@ type Filter = 'all' | 'attention' | 'down';
 
 const toneOf = (c: ClientOverview): 'red' | 'amber' | 'down' | 'ok' | 'idle' =>
   c.red > 0 ? 'red' : c.accounts_failed > 0 ? 'down' : c.amber > 0 ? 'amber' : c.green + c.grey === 0 ? 'idle' : 'ok';
-const TONE_LABEL = { red: 'Unprotected', amber: 'Needs review', down: 'Feed down', ok: 'Protected', idle: 'No open legs' } as const;
+const TONE_LABEL = { red: 'No SL', amber: 'Review', down: 'Feed down', ok: 'Protected', idle: 'No open legs' } as const;
 
 function Coverage({ c }: { c: ClientOverview }) {
   const total = c.red + c.amber + c.green + c.grey;
   const w = (n: number) => `${total ? (n / total) * 100 : 0}%`;
   return (
-    <div className="cd-cov" title={`${c.red} unprotected, ${c.amber} need review, ${c.green} protected, ${c.grey} waiting`}>
+    <div className="cd-cov" title={`${c.red} no SL, ${c.amber} to review, ${c.green} protected, ${c.grey} waiting`}>
       <span className="num">{total ? `${Math.round((c.green / total) * 100)}%` : '—'}</span>
       <div className="bar bar--fat" aria-hidden="true">
         <i className="r" style={{ width: w(c.red) }} />
@@ -40,22 +40,85 @@ function Coverage({ c }: { c: ClientOverview }) {
   );
 }
 
-function BrokerChips({ accounts }: { accounts: Account[] }) {
+function BrokerChips({ accounts, managed }: { accounts: Account[]; managed: Map<string, ManagedAccount> }) {
   if (accounts.length === 0) return <span className="sub">No broker account</span>;
   return (
     <span className="cd-chips">
-      {accounts.map((a) => (
-        <span key={a.account_id} className={`cd-chip cd-chip--${a.status.toLowerCase()}`} title={`${a.label} · ${a.status.toLowerCase()}`}>
-          <i aria-hidden="true" />
-          {BROKER_NAME[a.broker]}
-        </span>
-      ))}
+      {accounts.map((a) => {
+        const login = managed.get(a.account_id)?.login;
+        return (
+          <span key={a.account_id} className={`cd-chip cd-chip--${a.status.toLowerCase()}`} title={`${a.label}${login ? ` · ${login}` : ''} · ${a.status.toLowerCase()}`}>
+            <i aria-hidden="true" />
+            {BROKER_NAME[a.broker]}
+            {login && <b className="cd-chip__login">{login}</b>}
+          </span>
+        );
+      })}
     </span>
   );
 }
 
+/**
+ * Moves one broker account out of this client: to another client, or to a new client made for it.
+ * For two people's logins that were added under one client by mistake.
+ */
+function MoveAccount({ account, login, client, clients, token }: { account: Account; login: string | null; client: ClientOverview; clients: ClientOverview[]; token: string }) {
+  const others = clients.filter((c) => c.client_id !== client.client_id).sort((a, b) => a.name.localeCompare(b.name));
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState<string>('NEW');
+  const [name, setName] = useState(login ?? '');
+  const [group, setGroup] = useState(client.group);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!open) {
+    return (
+      <button type="button" className="btn btn--quiet cd-move__open" onClick={() => setOpen(true)}>
+        <ArrowRightLeft size={15} aria-hidden="true" /> Move to another client
+      </button>
+    );
+  }
+  const valid = to !== 'NEW' || (name.trim() !== '' && group.trim() !== '');
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await moveAccount(token, account.account_id, to === 'NEW' ? { new_client: { name: name.trim(), group: group.trim() } } : { client_id: to });
+      // The live push moves the account out of this panel by itself.
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not move the account');
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="cd-move" role="group" aria-label={`Move ${account.account_id}`}>
+      <div className="cd-move__row">
+        <label className="fld">
+          <span>Move to</span>
+          <select className="sel" value={to} onChange={(e) => setTo(e.target.value)}>
+            <option value="NEW">A new client</option>
+            {others.map((c) => <option key={c.client_id} value={c.client_id}>{c.name} · {c.group}</option>)}
+          </select>
+        </label>
+        {to === 'NEW' && (
+          <>
+            <label className="fld"><span>Client name</span><input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Name or client code" /></label>
+            <label className="fld"><span>Desk</span><input value={group} maxLength={40} onChange={(e) => setGroup(e.target.value)} /></label>
+          </>
+        )}
+      </div>
+      {error && <p className="cd-err" role="alert">{error}</p>}
+      <div className="cd-move__actions">
+        <small>Keys, history and incidents move with it.</small>
+        <button type="button" className="btn" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
+        <button type="button" className="btn btn--primary" onClick={go} disabled={!valid || busy}>{busy ? 'Moving…' : 'Move account'}</button>
+      </div>
+    </div>
+  );
+}
+
 /** Edit panel for one client: its name, its desk, and the display name of each broker account. */
-function Editor({ client, accounts, managed, token, onClose, onNav, now }: { client: ClientOverview; accounts: Account[]; managed: Map<string, ManagedAccount>; token: string; onClose: () => void; onNav: (p: Page) => void; now: number }) {
+function Editor({ client, clients, accounts, managed, token, onClose, onNav, now }: { client: ClientOverview; clients: ClientOverview[]; accounts: Account[]; managed: Map<string, ManagedAccount>; token: string; onClose: () => void; onNav: (p: Page) => void; now: number }) {
   // The saved values this form starts from. After a save they move to what was just saved.
   const [base, setBase] = useState({ name: client.name, group: client.group, labels: Object.fromEntries(accounts.map((a) => [a.account_id, a.label])) as Record<string, string> });
   const [name, setName] = useState(client.name);
@@ -129,7 +192,8 @@ function Editor({ client, accounts, managed, token, onClose, onNav, now }: { cli
                     <li key={a.account_id}>
                       <div className="cd-accts__top">
                         <b>{BROKER_NAME[a.broker]}</b>
-                        <small>{a.account_id}</small>
+                        {m?.login && <span className="cd-login" title="Broker login">{m.login}</span>}
+                        <small title="Desk account id">{a.account_id}</small>
                         <ConnectionPill status={a.status} />
                       </div>
                       <label className="fld"><span>Shown as</span><input value={labels[a.account_id] ?? ''} maxLength={40} onChange={(e) => { setLabels((p) => ({ ...p, [a.account_id]: e.target.value })); touch(); }} /></label>
@@ -140,6 +204,7 @@ function Editor({ client, accounts, managed, token, onClose, onNav, now }: { cli
                       </dl>
                       {a.last_error && a.status !== 'OK' && <p className="cd-err">{a.last_error}</p>}
                       <CredentialsEditor token={token} accountId={a.account_id} broker={a.broker} />
+                      <MoveAccount account={a} login={m?.login ?? null} client={client} clients={clients} token={token} />
                     </li>
                   );
                 })}
@@ -191,10 +256,10 @@ export function Clients({ view, now, token, onAuthLost, onNav }: Props) {
   return (
     <>
       <div className="an-tiles">
-        <Tile icon={<Users size={18} />} tone="blue" label="Clients" value={view.overview.length} hint={`${desks.length} ${desks.length === 1 ? 'desk' : 'desks'}`} />
+        <Tile icon={<Users size={18} />} tone="blue" label="Clients" value={view.overview.length} hint={desks.length > 1 ? `${desks.length} desks` : undefined} />
         <Tile icon={<Link2 size={18} />} tone="green" label="Broker accounts" value={view.accounts.length} hint={`${connected} connected`} />
-        <Tile icon={<ShieldAlert size={18} />} tone={attention ? 'red' : 'green'} label="Need attention" value={attention} hint={attention ? 'Missing or weak stop-loss' : 'All protected'} />
-        <Tile icon={<Building2 size={18} />} tone={down ? 'amber' : 'green'} label="Feed down" value={down} hint={down ? 'Cannot be verified' : 'All feeds reporting'} />
+        <Tile icon={<ShieldAlert size={18} />} tone={attention ? 'red' : 'green'} label="With problems" value={attention} />
+        <Tile icon={<Building2 size={18} />} tone={down ? 'amber' : 'green'} label="Feed down" value={down} hint={down ? 'stops cannot be verified' : undefined} />
       </div>
 
       <section className="core cd">
@@ -203,7 +268,7 @@ export function Clients({ view, now, token, onAuthLost, onNav }: Props) {
             <input aria-label="Find a client" placeholder="Find by name, desk or client ID" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <div className="seg" role="group" aria-label="Client filter">
-            {([['all', 'All', view.overview.length], ['attention', 'Needs attention', attention], ['down', 'Feed down', down]] as const).map(([id, label, n]) => (
+            {([['all', 'All', view.overview.length], ['attention', 'With problems', attention], ['down', 'Feed down', down]] as const).map(([id, label, n]) => (
               <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label} <i>{n}</i></button>
             ))}
           </div>
@@ -230,10 +295,10 @@ export function Clients({ view, now, token, onAuthLost, onNav }: Props) {
                       <td>
                         <span className="cl-id">
                           <span className={`avatar cl-avatar${tone === 'red' ? ' is-red' : tone === 'amber' ? ' is-amber' : ''}`} aria-hidden="true">{initials(c.name)}</span>
-                          <span><span className="sym">{c.name}</span><span className="sub">{c.group} · {c.client_id}</span></span>
+                          <span><span className="sym">{c.name}</span><span className="sub">{c.group}</span></span>
                         </span>
                       </td>
-                      <td><BrokerChips accounts={byClient.get(c.client_id) ?? []} /></td>
+                      <td><BrokerChips accounts={byClient.get(c.client_id) ?? []} managed={managedMap} /></td>
                       <td><Coverage c={c} /></td>
                       <td className="num">{c.open_incidents || '—'}</td>
                       <td><span className={`cd-state cd-state--${tone}`}>{TONE_LABEL[tone]}</span></td>
@@ -247,7 +312,7 @@ export function Clients({ view, now, token, onAuthLost, onNav }: Props) {
         )}
       </section>
 
-      {editClient && <Editor key={editClient.client_id} client={editClient} accounts={byClient.get(editClient.client_id) ?? []} managed={managedMap} token={token} now={now} onClose={() => setEditing(null)} onNav={onNav} />}
+      {editClient && <Editor key={editClient.client_id} client={editClient} clients={view.overview} accounts={byClient.get(editClient.client_id) ?? []} managed={managedMap} token={token} now={now} onClose={() => setEditing(null)} onNav={onNav} />}
     </>
   );
 }

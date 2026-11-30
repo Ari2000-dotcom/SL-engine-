@@ -44,7 +44,7 @@ function OrdersTable({ rows }: { rows: Order[] }) {
         </thead>
         <tbody>
           {rows.map((o) => (
-            <tr key={o.broker_order_id} className={o.state === 'REJECTED' ? 'sev-red' : ''}>
+            <tr key={o.broker_order_id} className={o.state === 'REJECTED' ? 'is-rejected' : ''}>
               <td>
                 <span className="sym" title={o.symbol}>{o.symbol}</span>
                 <span className="sub">
@@ -339,7 +339,7 @@ export function Book({ view, now, look, token, onAuthLost, onOpen, selected, onA
             <Search size={16} aria-hidden="true" />
             <input aria-label="Find a client or account" placeholder="Find client or account" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
-          <Switch label="Needs attention only" checked={onlyProblems} onCheckedChange={setOnlyProblems} />
+          <Switch label="Problems only" checked={onlyProblems} onCheckedChange={setOnlyProblems} />
           <span className="rail-count">
             {rail.groups.length} of {view.overview.length} clients · {shown} accounts
           </span>
@@ -383,7 +383,7 @@ export function Book({ view, now, look, token, onAuthLost, onOpen, selected, onA
               <Search size={16} aria-hidden="true" />
               <input aria-label="Find a client or account" placeholder="Find client or account" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
-            <Switch label="Needs attention only" checked={onlyProblems} onCheckedChange={setOnlyProblems} />
+            <Switch label="Problems only" checked={onlyProblems} onCheckedChange={setOnlyProblems} />
             <span className="rail-count">
               {rail.groups.length} of {view.overview.length} clients · {shown} accounts
             </span>
@@ -412,7 +412,7 @@ export function Book({ view, now, look, token, onAuthLost, onOpen, selected, onA
                       </span>
                       <span className="rail-item__text">
                         <b>{BROKER_NAME[a.broker]}</b>
-                        <small>{a.account_id}</small>
+                        {a.label && a.label !== BROKER_NAME[a.broker] && a.label !== a.account_id && <small>{a.label}</small>}
                       </span>
                       {a.status === 'FAILED' ? (
                         <span className="badge badge--down">Down</span>

@@ -18,6 +18,23 @@ fn env(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.is_empty())
 }
 
+/// The signing key for sessions, kept in the data folder so a server restart does not sign the desk out.
+/// Created on first start; delete the file to end every session at once.
+fn session_secret(dir: &std::path::Path) -> Result<String> {
+    let path = dir.join("session.key");
+    if let Ok(s) = std::fs::read_to_string(&path) {
+        let s = s.trim().to_string();
+        if s.len() >= 32 {
+            return Ok(s);
+        }
+    }
+    std::fs::create_dir_all(dir)?;
+    let s = random_secret();
+    std::fs::write(&path, &s)?;
+    tracing::info!("created {} so sessions survive restarts", path.display());
+    Ok(s)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -42,10 +59,6 @@ async fn main() -> Result<()> {
         bail!("SLG_BIND={bind} is not a loopback address. The server has no TLS of its own; put it behind an HTTPS proxy and set SLG_ALLOW_REMOTE=1");
     }
 
-    let secret = env("SLG_JWT_SECRET").unwrap_or_else(|| {
-        tracing::warn!("SLG_JWT_SECRET not set: using a random secret, sessions end on restart");
-        random_secret()
-    });
     let Some(admin_pw) = env("SLG_ADMIN_PASSWORD") else {
         bail!("Set SLG_ADMIN_PASSWORD, so the administrator password is the same on every start");
     };
@@ -55,6 +68,10 @@ async fn main() -> Result<()> {
     let users = vec![User { username: "admin".into(), hash: hash_password(&admin_pw), role: Role::Admin, client_id: None }];
 
     let data_dir = std::path::PathBuf::from(env("SLG_DATA_DIR").unwrap_or_else(|| "data".into()));
+    let secret = match env("SLG_JWT_SECRET") {
+        Some(s) => s,
+        None => session_secret(&data_dir)?,
+    };
     let (vault, saved) = vault::Vault::open(&data_dir)?;
     let clients: Vec<ClientInfo> = saved.clients.clone();
     let accounts = saved.accounts.iter().map(|a| a.info.clone()).collect();

@@ -4,7 +4,7 @@ import { LegDrawer } from './components/LegDrawer';
 import { PageHead } from './components/cards';
 import { ITEMS, Navigation, StatusBar, Toolbar, type Page } from './components/Shell';
 import { makeLookups } from './components/tables';
-import { useAlerts, useLive, useNow } from './hooks';
+import { useAlerts, useLive, useNow, useStayAwake } from './hooks';
 import { Accounts } from './pages/Accounts';
 import { Incidents } from './pages/Incidents';
 import { Book } from './pages/Book';
@@ -51,7 +51,7 @@ function useTheme() {
   return [dark, () => setDark((d) => !d)] as const;
 }
 
-function Console({ session, onLogout, dark, toggleDark }: { session: Session; onLogout: () => void; dark: boolean; toggleDark: () => void }) {
+function Console({ session, onLogout, onRenewed, dark, toggleDark }: { session: Session; onLogout: () => void; onRenewed: (s: Session) => void; dark: boolean; toggleDark: () => void }) {
   const [page, setPage] = useState<Page>(pageFromHash);
   const [sound, setSound] = useState(true);
   const [ackBusy, setAckBusy] = useState<number | null>(null);
@@ -77,6 +77,7 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
     setClicked(leg ?? null);
   }, []);
   const now = useNow();
+  const screenAwake = useStayAwake(session, onRenewed, onLogout);
   const { state, link, lastAt } = useLive(session.token, onLogout);
   const { unlock } = useAlerts(state?.incidents, state?.accounts, sound);
 
@@ -264,7 +265,7 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
               </>
             ) : current === 'clients' ? (
               <>
-                <PageHead title="Accounts" />
+                <PageHead title="Clients" />
                 <Clients view={state} now={now} token={session.token} onAuthLost={onLogout} onNav={go} />
               </>
             ) : current === 'legs' ? (
@@ -278,7 +279,7 @@ function Console({ session, onLogout, dark, toggleDark }: { session: Session; on
             )}
           </main>
         </div>
-        <StatusBar now={now} lastAt={lastAt} accounts={state?.accounts ?? []} />
+        <StatusBar now={now} lastAt={lastAt} accounts={state?.accounts ?? []} screenAwake={screenAwake} />
       </div>
       {(selLeg || selInc) && <LegDrawer leg={selLeg} incident={selInc} look={look} now={now} onClose={closeLeg} onAck={onAck} ackBusy={ackBusy} />}
     </div>
@@ -294,5 +295,5 @@ export default function App() {
     setSession(s);
   };
 
-  return session ? <Console session={session} onLogout={() => set(null)} dark={dark} toggleDark={toggleDark} /> : <Login onSession={set} />;
+  return session ? <Console session={session} onLogout={() => set(null)} onRenewed={set} dark={dark} toggleDark={toggleDark} /> : <Login onSession={set} />;
 }

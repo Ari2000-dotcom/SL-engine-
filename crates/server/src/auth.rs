@@ -1,4 +1,5 @@
-//! Login and role scoping. Passwords are argon2id hashes; sessions are short-lived HS256 JWTs.
+//! Login and role scoping. Passwords are argon2id hashes; sessions are HS256 JWTs that the open
+//! desk renews before they run out (`/api/session/refresh`), so a screen left watching never signs out.
 
 use argon2::password_hash::rand_core::{OsRng, RngCore};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
@@ -33,6 +34,9 @@ struct Claims {
     client_id: Option<String>,
     exp: usize,
 }
+
+/// How long one token lives. The browser renews well before this, so it only matters for a closed tab.
+pub const SESSION_HOURS: i64 = 12;
 
 pub struct AuthState {
     users: Vec<User>,
@@ -69,10 +73,24 @@ impl AuthState {
             .map(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
             .unwrap_or(false);
         let user = user.filter(|_| ok)?;
-        let exp = (chrono::Utc::now() + chrono::Duration::hours(12)).timestamp() as usize;
-        let claims = Claims { sub: user.username.clone(), role: user.role, client_id: user.client_id.clone(), exp };
+        self.issue(&user.username, user.role, user.client_id.clone())
+    }
+
+    /// A fresh token for someone already signed in. Refused when the user no longer exists or their
+    /// role or client changed, so a renewal can never widen what an old token could see.
+    pub fn renew(&self, current: &AuthUser) -> Option<(String, AuthUser)> {
+        let user = self.users.iter().find(|u| u.username == current.username)?;
+        if user.role != current.role || user.client_id != current.client_id {
+            return None;
+        }
+        self.issue(&user.username, user.role, user.client_id.clone())
+    }
+
+    fn issue(&self, username: &str, role: Role, client_id: Option<String>) -> Option<(String, AuthUser)> {
+        let exp = (chrono::Utc::now() + chrono::Duration::hours(SESSION_HOURS)).timestamp() as usize;
+        let claims = Claims { sub: username.to_string(), role, client_id: client_id.clone(), exp };
         let token = encode(&Header::default(), &claims, &self.enc).ok()?;
-        Some((token, AuthUser { username: user.username.clone(), role: user.role, client_id: user.client_id.clone(), exp }))
+        Some((token, AuthUser { username: username.to_string(), role, client_id, exp }))
     }
 
     fn verify(&self, token: &str) -> Option<AuthUser> {
@@ -154,6 +172,19 @@ mod tests {
         let a = auth();
         assert!(a.login("aarav", "nope").is_none());
         assert!(a.login("ghost", "pw1").is_none());
+    }
+
+    #[test]
+    fn renew_extends_and_keeps_scope() {
+        let a = auth();
+        let (_, user) = a.login("aarav", "pw2").unwrap();
+        let (token, renewed) = a.renew(&user).expect("renewal");
+        assert!(renewed.exp >= user.exp);
+        assert_eq!(a.verify(&token).unwrap().client_id.as_deref(), Some("c1"));
+        let forged = AuthUser { username: "aarav".into(), role: Role::Admin, client_id: None, exp: 0 };
+        assert!(a.renew(&forged).is_none());
+        let ghost = AuthUser { username: "ghost".into(), role: Role::Admin, client_id: None, exp: 0 };
+        assert!(a.renew(&ghost).is_none());
     }
 
     #[test]

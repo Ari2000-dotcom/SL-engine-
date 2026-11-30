@@ -199,6 +199,7 @@ pub async fn list(State(s): State<Shared>, user: AuthUser) -> Response {
         .accounts
         .iter()
         .map(|a| {
+            let login = ["client_code", "ucc", "user_id"].iter().map(|k| extra(a, k)).find(|v| !v.is_empty());
             json!({
                 "account_id": a.info.account_id,
                 "client_id": a.info.client_id,
@@ -208,6 +209,8 @@ pub async fn list(State(s): State<Shared>, user: AuthUser) -> Response {
                 "has_token": !a.access_token.is_empty(),
                 "auto_login": is_auto(a),
                 "token_at": a.token_at,
+                // The broker's own login id (Angel client code, Kotak UCC, Kite user id). Not a secret.
+                "login": login,
             })
         })
         .collect();
@@ -456,6 +459,94 @@ pub async fn update_label(State(s): State<Shared>, user: AuthUser, Path(id): Pat
         h.info.label = label;
     }
     drop(inner);
+    let _ = s.notify.send(());
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[derive(Deserialize)]
+pub struct MoveReq {
+    client_id: Option<String>,
+    new_client: Option<NewClient>,
+}
+
+/// Move an account to another client, or to a new client made for it. Used when two people's logins
+/// were added under one client by mistake. The account keeps its id, keys and incidents; its poller is
+/// restarted so new readings carry the new client.
+pub async fn move_account(State(s): State<Shared>, user: AuthUser, Path(id): Path<String>, body: Result<Json<MoveReq>, JsonRejection>) -> Response {
+    if !user.is_admin() {
+        return err(StatusCode::FORBIDDEN, "Only the administrator can manage accounts");
+    }
+    let Ok(Json(req)) = body else { return err(StatusCode::BAD_REQUEST, "The form was incomplete") };
+    if let Some(nc) = &req.new_client {
+        let (n, g) = (nc.name.trim(), nc.group.trim());
+        if n.is_empty() || n.chars().count() > 60 || g.is_empty() || g.chars().count() > 40 || n.chars().chain(g.chars()).any(|c| c.is_control()) {
+            return err(StatusCode::BAD_REQUEST, "Give the new client a name (up to 60 letters) and a desk (up to 40).");
+        }
+    }
+    let mut store = s.store.lock().await;
+    if store.vault.is_none() {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Account storage is switched off on this server.");
+    }
+    let Some(pos) = store.data.accounts.iter().position(|a| a.info.account_id == id) else { return err(StatusCode::NOT_FOUND, "Account not found") };
+    let mut inner = s.inner.write().await;
+
+    let mut new_client: Option<ClientInfo> = None;
+    let target = match (&req.client_id, &req.new_client) {
+        (Some(cid), _) => {
+            if !inner.clients.iter().any(|c| &c.id == cid) {
+                return err(StatusCode::BAD_REQUEST, "That client does not exist.");
+            }
+            cid.clone()
+        }
+        (None, Some(nc)) => {
+            let mut n = inner.clients.len() + 1;
+            while inner.clients.iter().any(|c| c.id == format!("c{n}")) {
+                n += 1;
+            }
+            let cid = format!("c{n}");
+            new_client = Some(ClientInfo { id: cid.clone(), name: nc.name.trim().to_string(), group: nc.group.trim().to_string() });
+            cid
+        }
+        (None, None) => return err(StatusCode::BAD_REQUEST, "Pick a client, or add a new one."),
+    };
+    if store.data.accounts[pos].info.client_id == target {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+
+    let mut next = store.data.clone();
+    if let Some(c) = &new_client {
+        next.clients.push(c.clone());
+    }
+    next.accounts[pos].info.client_id = target.clone();
+    if let Err(e) = store.vault.as_ref().expect("checked").save(&next) {
+        tracing::error!(error = %e, "could not save the account vault");
+        return err(StatusCode::INTERNAL_SERVER_ERROR, "Could not save the change. Check the server's data folder.");
+    }
+    store.data = next;
+
+    if let Some(c) = new_client {
+        inner.clients.push(c);
+    }
+    let info = store.data.accounts[pos].info.clone();
+    if let Some(h) = inner.health.iter_mut().find(|h| h.info.account_id == id) {
+        h.info.client_id = target.clone();
+    }
+    // Readings taken under the old client are dropped; the restarted poller refills them in seconds.
+    inner.snapshots.remove(&id);
+    inner.legs.remove(&id);
+    for i in inner.incidents.incidents.iter_mut().filter(|i| i.account_id == id) {
+        i.client_id = target.clone();
+    }
+    drop(inner);
+
+    if let Some(old) = store.live.remove(&id) {
+        old.ctl.stop.store(true, Ordering::Relaxed);
+        old.ctl.wake.notify_one();
+    }
+    let live = build_live(&store.data.accounts[pos], Arc::new(Control::default()));
+    monitor::spawn_account(s.clone(), info, live.adapter.clone(), store.poll, live.ctl.clone());
+    store.live.insert(id, live);
+    drop(store);
     let _ = s.notify.send(());
     StatusCode::NO_CONTENT.into_response()
 }

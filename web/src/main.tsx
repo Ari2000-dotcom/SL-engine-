@@ -1,10 +1,12 @@
-import '@fontsource-variable/inter';
+import '@fontsource-variable/geist';
+import '@fontsource-variable/geist-mono';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './styles.scss';
 import './arc-bridge.scss';
 import './terminal.scss';
+import './desk-theme.scss';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -46,10 +46,10 @@ export function Accounts({ view, now, look, token, admin, onAuthLost }: { view: 
 
       <div className="metrics">
         <Metric label="Reporting" value={ok} unit={total ? `/ ${total}` : undefined} tone="green" icon={ConnectionSignal}>
-          {total ? `${total - ok - failed.length} accounts connecting` : 'No accounts connected'}
+          {total - ok - failed.length > 0 ? `${total - ok - failed.length} connecting` : total ? null : 'No accounts yet'}
         </Metric>
         <Metric label="Feeds down" value={failed.length} tone="amber" icon={WarningAlt}>
-          {failed.length ? 'Login or data read failed' : 'No broker feed errors'}
+          {failed.length ? 'login or read failed' : null}
         </Metric>
         <Metric label="Reads today" value={fmtInt(polls)} tone="blue" icon={StatTrades}>
           {avg == null ? 'Awaiting first reply' : `Average reply ${avg} ms`}
