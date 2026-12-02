@@ -74,6 +74,9 @@ export interface Account {
   last_error: string | null;
   latency_ms: number | null;
   polls: number;
+  /** Margin available to trade and in use, in rupees; null until the broker has reported it. */
+  funds?: { available: number; used: number } | null;
+  funds_at?: string | null;
 }
 
 export interface ClientOverview {
@@ -94,6 +97,8 @@ export interface RiskSetting {
   max_pct: number;
   max_rupee: number;
   grace_sec: number;
+  /** The only product type orders may use; null or missing allows any. */
+  product?: 'CARRYFORWARD' | 'INTRADAY' | 'DELIVERY' | 'MTF' | null;
 }
 
 export interface RiskRule {
@@ -142,6 +147,8 @@ export interface BookView {
   legs: Leg[];
   orders: Order[];
   trades: Trade[];
+  /** Order ids whose product type breaks the risk settings. */
+  wrong_product?: string[];
 }
 
 export interface LegTotals {

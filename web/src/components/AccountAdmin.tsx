@@ -196,7 +196,7 @@ export function ManagedList({ token, rows, clients, now, onChanged }: { token: s
       await setAccountToken(token, id, {});
       onChanged();
     } catch (e) {
-      setError({ id, msg: e instanceof Error ? e.message : 'Could not retry' });
+      setError({ id, msg: e instanceof Error ? e.message : 'Could not sign in' });
     } finally {
       setBusy(false);
     }
@@ -255,7 +255,7 @@ export function ManagedList({ token, rows, clients, now, onChanged }: { token: s
                   {r.auto_login ? (
                     <span className="tag tag--green">
                       <i aria-hidden="true" />
-                      Signs in by itself
+                      Signs in on request
                     </span>
                   ) : (
                     <span className={`tag tag--${r.has_token ? 'green' : 'amber'}`}>
@@ -276,9 +276,9 @@ export function ManagedList({ token, rows, clients, now, onChanged }: { token: s
                         size="sm"
                         label={`Actions for ${r.account_id}`}
                         items={[
-                          r.auto_login
-                            ? { id: 'retry', label: 'Retry sign-in', icon: <RefreshCw />, disabled: busy, onSelect: () => retry(r.account_id) }
-                            : { id: 'renew', label: 'Renew token', icon: <KeyRound />, onSelect: () => toggleRenew(r.account_id) },
+                          // Accounts never sign in by themselves; this button is how each attempt starts.
+                          ...(r.auto_login || r.has_token ? [{ id: 'signin', label: 'Sign in', icon: <RefreshCw />, disabled: busy, onSelect: () => retry(r.account_id) }] : []),
+                          ...(r.auto_login ? [] : [{ id: 'renew', label: 'Renew token', icon: <KeyRound />, onSelect: () => toggleRenew(r.account_id) }]),
                           // Removing still asks first: this opens the Confirm / Keep pair shown above.
                           { id: 'remove', label: 'Remove', icon: <Trash2 />, tone: 'danger', onSelect: () => setConfirm(r.account_id) },
                         ]}

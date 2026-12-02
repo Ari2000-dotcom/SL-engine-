@@ -42,16 +42,35 @@ pub struct InstrumentKey {
 #[async_trait]
 pub trait BrokerAdapter: Send + Sync {
     fn broker(&self) -> Broker;
+    /// Sign in. A session saved from an earlier sign-in (see `restore_session`) is tried first, and a
+    /// fresh login happens only when it is missing or the broker no longer accepts it.
     async fn login(&self) -> Result<(), BrokerError>;
+    /// The session from the last good sign-in, in a form the server can store and hand back later.
+    fn saved_session(&self) -> Option<String> {
+        None
+    }
+    /// Load a session stored from an earlier sign-in, so the next `login` reuses it.
+    fn restore_session(&self, _saved: &str) {}
     /// Orders (including GTT stops), trades and positions, already normalized.
     async fn fetch_books(&self) -> Result<Books, BrokerError>;
     async fn fetch_ltp(&self, keys: &[InstrumentKey]) -> Result<HashMap<InstrumentKey, f64>, BrokerError>;
 
-    /// Listens to the broker's order-update websocket and calls `on_event` for each order update, so the
-    /// poller can re-read the books at once instead of waiting out its interval. Read-only: the socket is
-    /// only listened to. Returns when the connection ends; the caller reconnects. The default has no
-    /// stream, and the regular polling covers it.
-    async fn stream_orders(&self, _on_event: &(dyn Fn() + Send + Sync)) -> Result<(), BrokerError> {
+    /// Margin available to trade and margin in use. Read-only. `None` when the broker has no reader yet.
+    async fn fetch_funds(&self) -> Result<Option<Funds>, BrokerError> {
+        Ok(None)
+    }
+
+    /// Whether this broker has an order-update websocket. With one, the full books can be read less often.
+    fn has_order_stream(&self) -> bool {
+        false
+    }
+
+    /// Listens to the broker's order-update websocket and calls `on_event` for each order update with the
+    /// orders the frame carried (empty when the broker only signals that something changed), so the desk
+    /// can show the change at once and the poller can re-read the books. Read-only: the socket is only
+    /// listened to. Returns when the connection ends; the caller reconnects. The default has no stream,
+    /// and the regular polling covers it.
+    async fn stream_orders(&self, _on_event: &(dyn Fn(Vec<Order>) + Send + Sync)) -> Result<(), BrokerError> {
         std::future::pending::<()>().await;
         Ok(())
     }

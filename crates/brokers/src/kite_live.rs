@@ -325,6 +325,20 @@ impl BrokerAdapter for KiteBroker {
         }
     }
 
+    fn saved_session(&self) -> Option<String> {
+        let t = self.access_token.read().unwrap().clone();
+        (!t.is_empty()).then_some(t)
+    }
+
+    fn restore_session(&self, saved: &str) {
+        self.set_token(saved);
+    }
+
+    async fn fetch_funds(&self) -> Result<Option<sl_core::Funds>, BrokerError> {
+        let d = self.get("/user/margins", &[]).await?;
+        Ok(kite::parse_funds(&d))
+    }
+
     async fn fetch_books(&self) -> Result<Books, BrokerError> {
         let now = Utc::now();
         let orders = self.get("/orders", &[]).await?;
@@ -359,11 +373,15 @@ impl BrokerAdapter for KiteBroker {
         Ok(out)
     }
 
-    async fn stream_orders(&self, on_event: &(dyn Fn() + Send + Sync)) -> Result<(), BrokerError> {
+    fn has_order_stream(&self) -> bool {
+        true
+    }
+
+    async fn stream_orders(&self, on_event: &(dyn Fn(Vec<sl_core::Order>) + Send + Sync)) -> Result<(), BrokerError> {
         let Some(url) = self.ws_url() else { return Err(BrokerError::SessionExpired) };
         // Kite sends 1-byte heartbeats on its own, so only the protocol ping is needed here.
         let feed = crate::stream::Feed { url, headers: vec![], hello: None, ping_text: None, ping_every: Duration::from_secs(30) };
-        crate::stream::listen(feed, crate::stream::looks_like_order, on_event).await
+        crate::stream::listen(feed, crate::stream::looks_like_order, crate::stream::no_orders, on_event).await
     }
 }
 

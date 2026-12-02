@@ -38,6 +38,9 @@ pub fn router(state: Shared) -> Router {
         .route("/api/admin/accounts/:id/label", put(crate::accounts::update_label))
         .route("/api/admin/accounts/:id/client", put(crate::accounts::move_account))
         .route("/api/admin/accounts/:id/session", put(crate::accounts::set_session))
+        .route("/api/history/days", get(crate::history::days))
+        .route("/api/history/:day/orders", get(crate::history::orders))
+        .route("/api/history/:day/trades", get(crate::history::trades))
         .route("/ws", get(ws))
         .with_state(state)
 }
@@ -273,11 +276,11 @@ mod tests {
     #[test]
     fn only_the_active_mode_field_is_checked() {
         // Rupee mode may carry a junk percent value, and the other way round.
-        let rupee = RiskSetting { mode: RiskMode::Rupee, max_pct: f64::NAN, max_rupee: 5000.0, grace_sec: 15 };
+        let rupee = RiskSetting { mode: RiskMode::Rupee, max_pct: f64::NAN, max_rupee: 5000.0, grace_sec: 15, product: None };
         assert!(validate(&RiskBook { rules: vec![rule(None, None, rupee)] }).is_ok());
-        let pct = RiskSetting { mode: RiskMode::Pct, max_pct: 40.0, max_rupee: f64::NAN, grace_sec: 15 };
+        let pct = RiskSetting { mode: RiskMode::Pct, max_pct: 40.0, max_rupee: f64::NAN, grace_sec: 15, product: None };
         assert!(validate(&RiskBook { rules: vec![rule(None, None, pct)] }).is_ok());
-        let bad = RiskSetting { mode: RiskMode::Pct, max_pct: 0.0, max_rupee: 1.0, grace_sec: 15 };
+        let bad = RiskSetting { mode: RiskMode::Pct, max_pct: 0.0, max_rupee: 1.0, grace_sec: 15, product: None };
         assert!(validate(&RiskBook { rules: vec![rule(None, None, bad)] }).is_err());
     }
 

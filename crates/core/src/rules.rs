@@ -431,7 +431,7 @@ mod tests {
             rules: vec![RiskRule {
                 client_id: None,
                 segment: None,
-                setting: RiskSetting { mode: RiskMode::Rupee, max_pct: 40.0, max_rupee: 2_000.0, grace_sec: 15 },
+                setting: RiskSetting { mode: RiskMode::Rupee, max_pct: 40.0, max_rupee: 2_000.0, grace_sec: 15, product: None },
             }],
         };
         // Loss = (130 - 100) * 75 = 2250 > 2000
@@ -562,7 +562,7 @@ mod tests {
             rules: vec![RiskRule {
                 client_id: None,
                 segment: None,
-                setting: RiskSetting { mode: RiskMode::Rupee, max_pct: 40.0, max_rupee: 2_000.0, grace_sec: 15 },
+                setting: RiskSetting { mode: RiskMode::Rupee, max_pct: 40.0, max_rupee: 2_000.0, grace_sec: 15, product: None },
             }],
         };
         let mut p = pos("X", -75, 100.0, 90.0);

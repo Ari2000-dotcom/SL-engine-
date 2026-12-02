@@ -1,6 +1,6 @@
 import { CheckmarkFilled, Table } from '../icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BROKER_NAME, fmtAgo, fmtClock, fmtDuration, fmtInt, fmtPct, fmtPrice, fmtRupee } from '../format';
+import { BROKER_NAME, PRODUCT_LABEL, fmtAgo, fmtClock, fmtDuration, fmtInt, fmtPct, fmtPrice, fmtRupee } from '../format';
 import type { Account, ClientOverview, Incident, Leg } from '../types';
 import { initials } from './bookParts';
 import { ConnectionPill, StatusPill, severityOf } from './StatusPill';
@@ -263,7 +263,7 @@ export function LegsTable({
               <td>
                 <span className="sym"><ContractLabel symbol={l.symbol} /></span>
                 <span className="sub">
-                  {l.exchange} · {l.product.toLowerCase()}
+                  {l.exchange} · {PRODUCT_LABEL[l.product] ?? l.product}
                 </span>
               </td>
               <td className="num">

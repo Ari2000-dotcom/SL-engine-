@@ -28,6 +28,11 @@ export function fmtAgo(iso: string | null | undefined, now: number): string {
   return `${fmtDuration((now - new Date(iso).getTime()) / 1000)} ago`;
 }
 
+/** Product type in desk words. Angel's CARRYFORWARD/MARGIN and NRML elsewhere are Carry forward; INTRADAY/BO and MIS are MIS. */
+export const PRODUCT_LABEL: Record<string, string> = { CARRYFORWARD: 'Carry forward', INTRADAY: 'MIS (intraday)', DELIVERY: 'Delivery', MTF: 'MTF' };
+/** Short form for tight columns. */
+export const PRODUCT_SHORT: Record<string, string> = { CARRYFORWARD: 'CF', INTRADAY: 'MIS', DELIVERY: 'DEL', MTF: 'MTF' };
+
 export const BROKER_NAME: Record<Broker, string> = { KOTAK: 'Kotak Neo', ZERODHA: 'Zerodha Kite', ANGEL: 'Angel One' };
 
 export const STATUS_LABEL: Record<LegStatus, string> = {

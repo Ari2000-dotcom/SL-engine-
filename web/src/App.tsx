@@ -290,10 +290,10 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(loadSession);
   const [dark, toggleDark] = useTheme();
 
-  const set = (s: Session | null) => {
-    saveSession(s);
+  const set = (s: Session | null, remember?: boolean) => {
+    saveSession(s, remember);
     setSession(s);
   };
 
-  return session ? <Console session={session} onLogout={() => set(null)} onRenewed={set} dark={dark} toggleDark={toggleDark} /> : <Login onSession={set} />;
+  return session ? <Console session={session} onLogout={() => set(null)} onRenewed={(s) => set(s)} dark={dark} toggleDark={toggleDark} /> : <Login onSession={set} />;
 }

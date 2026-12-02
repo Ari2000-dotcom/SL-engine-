@@ -11,7 +11,14 @@ import type { RiskRule, RiskSetting, Segment, StateView } from '../types';
 
 const SEGMENTS: Segment[] = ['EQ', 'FUT', 'OPT', 'CUR', 'COM'];
 const ALL = '__all__';
-const DEFAULT: RiskSetting = { mode: 'PCT', max_pct: 40, max_rupee: 25000, grace_sec: 15 };
+const DEFAULT: RiskSetting = { mode: 'PCT', max_pct: 40, max_rupee: 25000, grace_sec: 15, product: null };
+const ANY = '__any__';
+const PRODUCTS: { value: string; label: string }[] = [
+  { value: ANY, label: 'Any product' },
+  { value: 'CARRYFORWARD', label: 'Carry forward only (NRML)' },
+  { value: 'INTRADAY', label: 'MIS / intraday only' },
+  { value: 'DELIVERY', label: 'Delivery only (CNC)' },
+];
 
 function validate(rules: RiskRule[]): string | null {
   if (!rules.some((r) => r.client_id === null && r.segment === null)) {
@@ -117,6 +124,12 @@ export function Risk({ view, token }: { view: StateView; token: string }) {
                     prefix={percent ? undefined : '₹'}
                     onValueChange={(v) => patch(i, (x) => ({ ...x, setting: { ...x.setting, [limit]: v } }))}
                   />
+                  <Select
+                    label="Allowed product"
+                    value={r.setting.product ?? ANY}
+                    onValueChange={(v) => patch(i, (x) => ({ ...x, setting: { ...x.setting, product: v === ANY ? null : (v as RiskSetting['product']) } }))}
+                    options={PRODUCTS}
+                  />
                   <NumberField
                     size="sm"
                     label="Grace (seconds)"
@@ -140,7 +153,7 @@ export function Risk({ view, token }: { view: StateView; token: string }) {
               </fieldset>
             );
           })}
-          <p className="risk-form__hint">Grace is the time allowed for a new position to receive a stop-loss.</p>
+          <p className="risk-form__hint">Grace is the time allowed for a new position to receive a stop-loss. Allowed product checks every order: any order with another product type is flagged in the order book under Wrong product.</p>
           {msg && <Alert tone={msg.kind === 'success' ? 'success' : 'danger'} title={msg.text} />}
           <div className="form-actions">
             <button type="button" className="btn" onClick={() => {

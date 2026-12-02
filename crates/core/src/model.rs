@@ -207,6 +207,15 @@ pub struct Position {
     pub multiplier: f64,
 }
 
+/// Trading funds as the broker reports them, in rupees.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Funds {
+    /// Margin available to trade now (the broker's net figure).
+    pub available: f64,
+    /// Margin blocked by open orders and positions.
+    pub used: f64,
+}
+
 /// Everything known about one broker account at one moment.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Snapshot {

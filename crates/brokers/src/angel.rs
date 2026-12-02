@@ -17,6 +17,13 @@ pub fn exchange(s: &str) -> Option<Exchange> {
     })
 }
 
+/// Funds from SmartAPI's getRMS reply: `net` is the margin available to trade,
+/// `utiliseddebits` what open orders and positions use.
+pub fn parse_funds(d: &Value) -> Option<Funds> {
+    let available = opt_f64(d, "net")?;
+    Some(Funds { available, used: opt_f64(d, "utiliseddebits").unwrap_or(0.0) })
+}
+
 pub fn product(s: &str) -> Product {
     match s {
         "INTRADAY" | "BO" => Product::Intraday,
@@ -47,6 +54,17 @@ fn kind(ordertype: &str, variety: &str) -> OrderKind {
 
 fn items(data: &Value) -> &[Value] {
     data.as_array().map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// The order carried by one order-status websocket frame (`orderData`, in the order book's fields).
+/// The greeting after connecting (AB00) has empty fields and yields nothing.
+pub fn parse_order_frame(frame: &str) -> Vec<Order> {
+    let Ok(v) = serde_json::from_str::<Value>(frame) else { return Vec::new() };
+    let data = &v["orderData"];
+    if !data.is_object() || str_of(data, "orderid").is_empty() {
+        return Vec::new();
+    }
+    parse_orders(&Value::Array(vec![data.clone()]), Utc::now())
 }
 
 pub fn parse_orders(data: &Value, now: DateTime<Utc>) -> Vec<Order> {
@@ -212,5 +230,42 @@ mod tests {
     fn quote_response_to_pairs() {
         let data = json!({"fetched": [{"exchange": "NFO", "tradingSymbol": "X", "symbolToken": "1", "ltp": 95.5}], "unfetched": []});
         assert_eq!(parse_ltp(&data), vec![("X".to_string(), 95.5)]);
+    }
+}
+
+#[cfg(test)]
+mod funds_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn rms_net_is_available_margin() {
+        let d = json!({"net": "125430.50", "availablecash": "150000.00", "utiliseddebits": "24569.50", "m2munrealized": "0"});
+        assert_eq!(parse_funds(&d), Some(Funds { available: 125430.5, used: 24569.5 }));
+        assert_eq!(parse_funds(&json!({})), None);
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn order_status_frame_gives_the_order() {
+        // Shape from SmartAPI's Websocket Order Status page.
+        let f = r#"{"user-id":"A1","status-code":"200","order-status":"AB05","error-message":"","orderData":{"variety":"NORMAL","ordertype":"STOPLOSS_MARKET","producttype":"CARRYFORWARD","price":0,"triggerprice":120.5,"quantity":"75","tradingsymbol":"NIFTY28NOV2424000CE","transactiontype":"SELL","exchange":"NFO","symboltoken":"1","filledshares":"75","unfilledshares":"0","orderid":"2411","text":"","status":"complete","orderstatus":"complete","updatetime":"25-Oct-2024 10:53:21"}}"#;
+        let o = parse_order_frame(f);
+        assert_eq!(o.len(), 1);
+        assert_eq!(o[0].broker_order_id, "2411");
+        assert_eq!(o[0].product, Product::Carryforward);
+        assert_eq!(o[0].filled_qty, 75);
+        assert_eq!(o[0].state, OrderState::from_raw("complete"));
+    }
+
+    #[test]
+    fn greeting_and_junk_give_nothing() {
+        let hello = r#"{"user-id":"A1","status-code":"200","order-status":"AB00","error-message":"","orderData":{"orderid":"","exchange":"","status":""}}"#;
+        assert!(parse_order_frame(hello).is_empty());
+        assert!(parse_order_frame("pong").is_empty());
     }
 }

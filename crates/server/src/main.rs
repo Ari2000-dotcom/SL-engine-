@@ -2,8 +2,10 @@ mod accounts;
 mod api;
 mod auth;
 mod creds;
+mod history;
 mod incidents;
 mod monitor;
+mod recorder;
 mod state;
 mod vault;
 
@@ -78,6 +80,21 @@ async fn main() -> Result<()> {
 
     let state = Arc::new(AppState::new(AuthState::new(users, &secret), clients, accounts));
     monitor::spawn_ticker(state.clone());
+
+    // The trade database: every day's order book and trade book, as ZSTD-compressed Parquet under
+    // <data>/db. SLG_KEEP_DAYS keeps only that many trading days; unset keeps them all. If it cannot
+    // be opened the desk still runs (monitoring matters more), and the log says why.
+    let keep_days = env("SLG_KEEP_DAYS").and_then(|v| v.parse::<u32>().ok()).filter(|d| *d > 0);
+    let db_dir = data_dir.join("db");
+    match tokio::task::spawn_blocking(move || sl_store::DayStore::open_with(db_dir, chrono::Utc::now(), keep_days)).await? {
+        Ok(db) => {
+            let db = Arc::new(db);
+            let _ = state.history.set(db.clone());
+            recorder::spawn(state.clone(), db);
+            tracing::info!(keep_days = ?keep_days, "trade database open at {}", data_dir.join("db").display());
+        }
+        Err(e) => tracing::error!(error = %e, "could not open the trade database; order and trade books will not be stored"),
+    }
     {
         let mut store = state.store.lock().await;
         store.poll = poll;

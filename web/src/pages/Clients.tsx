@@ -199,7 +199,7 @@ function Editor({ client, clients, accounts, managed, token, onClose, onNav, now
                       <label className="fld"><span>Shown as</span><input value={labels[a.account_id] ?? ''} maxLength={40} onChange={(e) => { setLabels((p) => ({ ...p, [a.account_id]: e.target.value })); touch(); }} /></label>
                       <dl className="cd-meta">
                         <div><dt>Last good read</dt><dd>{a.last_ok ? fmtAgo(a.last_ok, now) : 'never'}</dd></div>
-                        <div><dt>Sign-in</dt><dd>{m ? (m.auto_login ? 'Automatic' : m.has_token ? 'Token pasted' : 'Needs a token') : '—'}</dd></div>
+                        <div><dt>Sign-in</dt><dd>{m ? (m.auto_login ? 'Saved details (press Sign in)' : m.has_token ? 'Token pasted' : 'Needs a token') : '—'}</dd></div>
                         <div><dt>Latency</dt><dd>{a.latency_ms == null ? '—' : `${a.latency_ms} ms`}</dd></div>
                       </dl>
                       {a.last_error && a.status !== 'OK' && <p className="cd-err">{a.last_error}</p>}

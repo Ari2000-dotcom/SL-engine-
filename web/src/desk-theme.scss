@@ -733,3 +733,193 @@ main.content { padding: 5px 4px 5px 5px !important; gap: 5px !important; }
 .an-panel .cov { width: auto; }
 .an-panel > .cov, .an-panel .cov__legend li { min-width: 0; }
 .cov__legend li { grid-template-columns: 14px minmax(0, 1fr) 2.5rem 3rem; }
+
+// =====================================================================================================
+// Colour layer: figures that matter carry colour, everything else stays quiet grey.
+//   buy = blue, sell = rose, profit = green, loss = red, pending = amber, filled = green.
+// Each colour is a text tone plus a faint tint, so tags read as filled chips, not outlines.
+// =====================================================================================================
+:root, :root[data-theme='dark'] {
+  --c-buy: #4c9fff;      --c-buy-tint: rgb(59 130 246 / 24%);
+  --c-sell: #ff5c7c;     --c-sell-tint: rgb(244 63 94 / 24%);
+  --c-up: #34d399;       --c-up-tint: rgb(16 185 129 / 22%);
+  --c-down: #ff5f5f;     --c-down-tint: rgb(239 68 68 / 24%);
+  --c-amber: #fbbf24;    --c-amber-tint: rgb(245 158 11 / 22%);
+  --c-cf: #60a5fa;       --c-cf-tint: rgb(59 130 246 / 22%);
+  --c-mis: #fb923c;      --c-mis-tint: rgb(249 115 22 / 24%);
+  --c-del: #c084fc;      --c-del-tint: rgb(168 85 247 / 24%);
+  --c-mute: #a1a1aa;     --c-mute-tint: rgb(161 161 170 / 18%);
+  // Solid fills for count badges.
+  --c-buy-solid: #2f81f7; --c-up-solid: #1f9d6b; --c-down-solid: #e5484d; --c-amber-solid: #f5a524; --c-mute-solid: #52525b;
+  --c-head-edge: #2f81f7;
+}
+:root[data-theme='light'] {
+  --c-buy: #0b5cd5;      --c-buy-tint: rgb(37 99 235 / 12%);
+  --c-sell: #d1244b;     --c-sell-tint: rgb(225 29 72 / 11%);
+  --c-up: #0f7b3f;       --c-up-tint: rgb(22 163 74 / 13%);
+  --c-down: #d01f1f;     --c-down-tint: rgb(220 38 38 / 11%);
+  --c-amber: #a14b00;    --c-amber-tint: rgb(245 158 11 / 18%);
+  --c-cf: #1d4ed8;       --c-cf-tint: rgb(37 99 235 / 11%);
+  --c-mis: #c2410c;      --c-mis-tint: rgb(249 115 22 / 14%);
+  --c-del: #7e22ce;      --c-del-tint: rgb(147 51 234 / 11%);
+  --c-mute: #52525b;     --c-mute-tint: rgb(113 113 122 / 12%);
+  --c-buy-solid: #1f6feb; --c-up-solid: #16803c; --c-down-solid: #d92d20; --c-amber-solid: #e08a00; --c-mute-solid: #a1a1aa;
+  --c-head-edge: #1f6feb;
+  // Panel header strips were never given light values and stayed dark grey on the white theme.
+  --strip: #f3f3f3;
+  --side-panel: #f8f8f8;
+}
+
+// Grid head: a thin accent rule under the header, small caps labels.
+.dt th, .ob-grid th {
+  font-size: 11px !important;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  box-shadow: inset 0 -2px 0 var(--c-head-edge);
+}
+
+// Buy / Sell as filled chips.
+.bs, .ob-state, .prod { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 38%, transparent); }
+.bs { border-color: transparent !important; min-width: 42px;
+  &--buy { color: var(--c-buy) !important; background: var(--c-buy-tint); }
+  &--sell { color: var(--c-sell) !important; background: var(--c-sell-tint); } }
+
+// Order status as a filled chip.
+.ob-state {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 2px;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 18px;
+  white-space: nowrap;
+  &--executed { color: var(--c-up) !important; background: var(--c-up-tint); }
+  &--pending { color: var(--c-amber) !important; background: var(--c-amber-tint); }
+  &--rejected { color: var(--c-down) !important; background: var(--c-down-tint); }
+  &--cancelled { color: var(--c-mute) !important; background: var(--c-mute-tint); }
+}
+
+// The figures a dealer reads first.
+.ob-grid td.ob-qty, .ob-grid td.ob-px { color: var(--text-hi) !important; font-weight: 600; }
+.ob-grid td.ob-trig { color: var(--c-amber) !important; font-weight: 600; }
+.ob-grid td.ob-fill { color: var(--c-up) !important; font-weight: 600; }
+.ob-grid td.ob-pend { color: var(--c-amber) !important; font-weight: 600; }
+.ob-grid td.ob-val { color: var(--text-1) !important; }
+.ob-grid td.ob-mkt { color: var(--c-buy) !important; font-weight: 600; font-size: 12px !important; }
+.ob-grid td.ob-zero { color: var(--text-3) !important; }
+.ob-grid tbody tr.is-dead td.ob-trig, .ob-grid tbody tr.is-dead td.ob-fill, .ob-grid tbody tr.is-dead td.ob-pend,
+.ob-grid tbody tr.is-dead td.ob-mkt, .ob-grid tbody tr.is-dead .ob-state--executed { color: var(--text-3) !important; }
+.ob-grid tbody tr.is-dead .ob-state--rejected { opacity: 0.85; }
+
+// Profit and loss, quantities: green / red and blue / rose again.
+.pnl--up { color: var(--c-up) !important; font-weight: 600; }
+.pnl--down { color: var(--c-down) !important; font-weight: 600; }
+.qty--long { color: var(--c-buy) !important; font-weight: 600; }
+.qty--short { color: var(--c-sell) !important; font-weight: 600; }
+
+// Summary tiles: the figure takes its tone.
+.metric--green .metric__value { color: var(--c-up) !important; }
+.metric--red .metric__value { color: var(--c-down) !important; }
+.metric--amber .metric__value { color: var(--c-amber) !important; }
+.metric--blue .metric__value { color: var(--c-buy) !important; }
+
+// Product type: carry forward blue, MIS orange (the broker squares it off at close), delivery violet.
+.prod {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--c-cf);
+  background: var(--c-cf-tint);
+  &--intraday { color: var(--c-mis); background: var(--c-mis-tint); }
+  &--delivery, &--mtf { color: var(--c-del); background: var(--c-del-tint); }
+}
+.ob-grid tbody tr.is-dead .prod { opacity: 0.6; }
+
+// Count badges: each number takes the colour of what it counts, as a small filled pill.
+// Incidents are the one alarm, so that badge is solid red; zero counts fade to grey.
+.app > .sidebar .sidebar__count, .tbar__count {
+  background: var(--c-down-solid) !important;
+  color: #fff !important;
+  font-weight: 700 !important;
+  box-shadow: 0 0 0 2px var(--chrome);
+}
+:root[data-theme='dark'] .app > .sidebar .sidebar__count, :root[data-theme='dark'] .tbar__count,
+:root:not([data-theme]) .app > .sidebar .sidebar__count, :root:not([data-theme]) .tbar__count { background: #e5484d !important; }
+
+.ob-tabs button i, .ob-chip i, .ob-grid tbody tr.ob-group button i {
+  display: inline-block;
+  min-width: 20px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 9px;
+  font-size: 11px !important;
+  font-style: normal;
+  font-weight: 700 !important;
+  line-height: 17px;
+  text-align: center;
+  color: #fff !important;
+  background: var(--c-buy-solid) !important;
+  box-shadow: none !important;
+}
+.ob-chip--pending i, .ob-grid tbody tr.ob-group--working button i { color: #1a1300 !important; background: var(--c-amber-solid) !important; }
+.ob-chip--executed i, .ob-grid tbody tr.ob-group--done button i { background: var(--c-up-solid) !important; }
+.ob-chip--rejected i, .ob-chip--nosl i, .ob-chip--badprod i, .ob-grid tbody tr.ob-group--nosl button i { background: var(--c-down-solid) !important; }
+.ob-chip--cancelled i, .ob-grid tbody tr.ob-group--dead button i { background: var(--c-mute-solid) !important; }
+.ob-chip--nosl.is-alert i, .ob-chip--badprod.is-alert i { box-shadow: 0 0 0 2px var(--c-down-tint) !important; }
+.ob-tabs button i.is-zero, .ob-chip i.is-zero, .ob-grid tbody tr.ob-group button i.is-zero { color: var(--text-3) !important; background: var(--c-mute-tint) !important; }
+
+// Live margin in the order book's tab strip: one readable figure, coloured by headroom,
+// with the last move flashing beside it.
+.ob-margin {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  background: var(--c-up-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-up) 35%, transparent);
+  font-size: 12px;
+  white-space: nowrap;
+  &__label { color: var(--text-2); font-size: 11px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
+  &__value { color: var(--c-up); font-family: var(--mono); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  &__used { color: var(--text-hi); font-family: var(--mono); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  &__sep { width: 1px; height: 14px; background: var(--line-strong); }
+  &__note { color: var(--text-3); font-size: 11px; }
+  &__delta {
+    padding: 0 6px;
+    border-radius: 9px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 17px;
+    animation: ob-margin-flash 6s ease-out forwards;
+    &--up { color: #fff; background: var(--c-up-solid); }
+    &--down { color: #fff; background: var(--c-down-solid); }
+  }
+  &__live { width: 6px; height: 6px; border-radius: 50%; background: var(--c-up); animation: ob-margin-pulse 2s ease-in-out infinite; }
+  &--low { background: var(--c-amber-tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-amber) 40%, transparent);
+    .ob-margin__value { color: var(--c-amber); } .ob-margin__live { background: var(--c-amber); } }
+  &--neg { background: var(--c-down-tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-down) 45%, transparent);
+    .ob-margin__value { color: var(--c-down); } .ob-margin__live { background: var(--c-down); } }
+  &--none { background: var(--c-mute-tint); box-shadow: inset 0 0 0 1px var(--line-strong);
+    .ob-margin__value { color: var(--text-2); } .ob-margin__live { background: var(--text-3); animation: none; } }
+}
+@keyframes ob-margin-flash { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes ob-margin-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .ob-margin__delta, .ob-margin__live { animation: none; } }
+
+// Order with a product type the risk settings do not allow: a solid red product chip and a red edge on the row.
+.prod.prod--bad {
+  color: #fff !important;
+  background: var(--c-down-solid) !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  b { margin-right: 4px; font-weight: 800; }
+}
+.ob-grid tbody tr.is-badprod td:first-child { box-shadow: inset 3px 0 0 var(--c-down-solid); }
+.ob-chip--badprod.is-alert { color: var(--c-down) !important; }

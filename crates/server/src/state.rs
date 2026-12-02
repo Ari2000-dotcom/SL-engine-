@@ -7,7 +7,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use sl_core::*;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tokio::sync::{broadcast, RwLock, Semaphore};
 
 const MAX_CLOSED_IN_VIEW: usize = 100;
@@ -44,6 +44,9 @@ pub struct AccountHealth {
     pub last_error: Option<String>,
     pub latency_ms: Option<u64>,
     pub polls: u64,
+    /// Margin available and in use, read with every poll. Kept from the last good read if one fails.
+    pub funds: Option<Funds>,
+    pub funds_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Default)]
@@ -66,6 +69,8 @@ pub struct AppState {
     pub login_gate: Semaphore,
     /// username -> (recent failures, window start). Throttles guessing.
     pub login_fails: Mutex<HashMap<String, (u32, DateTime<Utc>)>>,
+    /// The trade database (order and trade books by day). Empty if it could not be opened.
+    pub history: std::sync::OnceLock<Arc<sl_store::DayStore>>,
 }
 
 impl AppState {
@@ -79,6 +84,8 @@ impl AppState {
                 last_error: None,
                 latency_ms: None,
                 polls: 0,
+                funds: None,
+                funds_at: None,
             })
             .collect();
         let (notify, _) = broadcast::channel(16);
@@ -89,6 +96,7 @@ impl AppState {
             store: tokio::sync::Mutex::new(Store::default()),
             login_gate: Semaphore::new(4),
             login_fails: Mutex::new(HashMap::new()),
+            history: std::sync::OnceLock::new(),
         }
     }
 }
@@ -160,6 +168,8 @@ pub struct BookView {
     pub legs: Vec<LegEval>,
     pub orders: Vec<sl_core::Order>,
     pub trades: Vec<sl_core::Trade>,
+    /// Order ids whose product type breaks the risk settings (e.g. MIS where only carry forward is allowed).
+    pub wrong_product: Vec<String>,
 }
 
 const MAX_BOOK_ROWS: usize = 300;
@@ -321,7 +331,12 @@ impl Inner {
         orders.truncate(MAX_BOOK_ROWS);
         trades.sort_by(|a, b| b.fill_ts.cmp(&a.fill_ts));
         trades.truncate(MAX_BOOK_ROWS);
-        Some(BookView { account_id: account_id.to_string(), legs, orders, trades })
+        let wrong_product = orders
+            .iter()
+            .filter(|o| !self.risk.resolve(owner, Segment::infer(o.exchange, &o.symbol)).allows(o.product))
+            .map(|o| o.broker_order_id.clone())
+            .collect();
+        Some(BookView { account_id: account_id.to_string(), legs, orders, trades, wrong_product })
     }
 
     /// Filtered, sorted, paged legs for the all-legs table.

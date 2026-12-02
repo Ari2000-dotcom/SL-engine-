@@ -16,12 +16,14 @@ use std::sync::{Mutex, RwLock};
 use std::time::Duration;
 
 const DEFAULT_BASE: &str = "https://apiconnect.angelone.in";
-const DEFAULT_WS: &str = "wss://tns.angelone.in/smart-stream";
+// Angel's order-status socket. (smart-stream is the market-data feed and never carries order updates.)
+const DEFAULT_WS: &str = "wss://tns.angelone.in/smart-order-update";
 const LOGIN_PATH: &str = "/rest/auth/angelbroking/user/v1/loginByPassword";
 const POSITION_PATH: &str = "/rest/secure/angelbroking/order/v1/getPosition";
 const ORDER_BOOK_PATH: &str = "/rest/secure/angelbroking/order/v1/getOrderBook";
 const TRADE_BOOK_PATH: &str = "/rest/secure/angelbroking/order/v1/getTradeBook";
 const QUOTE_PATH: &str = "/rest/secure/angelbroking/market/v1/quote/";
+const RMS_PATH: &str = "/rest/secure/angelbroking/user/v1/getRMS";
 
 /// SmartAPI answers an expired session with HTTP 200 and `status: false`, so these codes are what tells
 /// "the session is over" apart from an ordinary refusal.
@@ -155,6 +157,17 @@ impl BrokerAdapter for AngelBroker {
         if let Some(p) = api_key_problem(&self.api_key) {
             return Err(BrokerError::Auth(p.into()));
         }
+        // Reuse the session from the last sign-in while Angel still accepts it; a new TOTP login only when it does not.
+        if !self.jwt.read().unwrap().is_empty() {
+            match self.call(reqwest::Method::GET, RMS_PATH, true, None).await {
+                Ok(_) => return Ok(()),
+                Err(BrokerError::SessionExpired) | Err(BrokerError::Auth(_)) => {
+                    *self.jwt.write().unwrap() = String::new();
+                    *self.feed_token.write().unwrap() = String::new();
+                }
+                Err(other) => return Err(other),
+            }
+        }
         let totp = crate::totp::fresh_code(&self.totp_secret).await.map_err(BrokerError::Auth)?;
         let data = self
             .call(reqwest::Method::POST, LOGIN_PATH, false, Some(json!({ "clientcode": self.client_code, "password": self.pin, "totp": totp })))
@@ -172,11 +185,27 @@ impl BrokerAdapter for AngelBroker {
         Ok(())
     }
 
+    fn saved_session(&self) -> Option<String> {
+        let jwt = self.jwt.read().unwrap().clone();
+        (!jwt.is_empty()).then(|| json!({ "jwt": jwt, "feed": *self.feed_token.read().unwrap() }).to_string())
+    }
+
+    fn restore_session(&self, saved: &str) {
+        let Ok(v) = serde_json::from_str::<Value>(saved) else { return };
+        *self.jwt.write().unwrap() = text(&v, "jwt");
+        *self.feed_token.write().unwrap() = text(&v, "feed");
+    }
+
     async fn fetch_books(&self) -> Result<Books, BrokerError> {
         let now = Utc::now();
-        let orders = self.call(reqwest::Method::GET, ORDER_BOOK_PATH, true, None).await?;
-        let trades = self.call(reqwest::Method::GET, TRADE_BOOK_PATH, true, None).await?;
-        let positions = self.call(reqwest::Method::GET, POSITION_PATH, true, None).await?;
+        // The three books at once. Each endpoint has its own limit of 1 call a second, so asking for all
+        // three together stays within them and takes one round trip instead of three.
+        let (orders, trades, positions) = futures_util::future::try_join3(
+            self.call(reqwest::Method::GET, ORDER_BOOK_PATH, true, None),
+            self.call(reqwest::Method::GET, TRADE_BOOK_PATH, true, None),
+            self.call(reqwest::Method::GET, POSITION_PATH, true, None),
+        )
+        .await?;
 
         // Remember each position's symbol token: the quote call needs it and the book is the only place it appears.
         let mut map = HashMap::new();
@@ -192,6 +221,11 @@ impl BrokerAdapter for AngelBroker {
 
         let today = now.with_timezone(&ist()).date_naive();
         Ok(Books { orders: angel::parse_orders(&orders, now), trades: angel::parse_trades(&trades, today, now), positions: angel::parse_positions(&positions) })
+    }
+
+    async fn fetch_funds(&self) -> Result<Option<sl_core::Funds>, BrokerError> {
+        let d = self.call(reqwest::Method::GET, RMS_PATH, true, None).await?;
+        Ok(angel::parse_funds(&d))
     }
 
     async fn fetch_ltp(&self, keys: &[InstrumentKey]) -> Result<HashMap<InstrumentKey, f64>, BrokerError> {
@@ -222,21 +256,27 @@ impl BrokerAdapter for AngelBroker {
         Ok(out)
     }
 
-    /// SmartAPI's order-status socket: the sign-in token and feed token go in as headers and the server
-    /// pushes a JSON frame per order update. It wants a text "ping" about every 10 seconds.
-    async fn stream_orders(&self, on_event: &(dyn Fn() + Send + Sync)) -> Result<(), BrokerError> {
-        let (jwt, feed) = (self.jwt.read().unwrap().clone(), self.feed_token.read().unwrap().clone());
-        if jwt.is_empty() || feed.is_empty() {
+    fn has_order_stream(&self) -> bool {
+        true
+    }
+
+    /// SmartAPI's order-status socket (wss://tns.angelone.in/smart-order-update): the sign-in token goes in
+    /// the Authorization header and the server pushes a JSON frame per order update, with the full order
+    /// under `orderData` in the order book's own fields. It wants a text "ping" every 10 seconds.
+    /// Angel allows 3 such connections per client code; the desk opens one.
+    async fn stream_orders(&self, on_event: &(dyn Fn(Vec<sl_core::Order>) + Send + Sync)) -> Result<(), BrokerError> {
+        let jwt = self.jwt.read().unwrap().clone();
+        if jwt.is_empty() {
             return Err(BrokerError::SessionExpired);
         }
         let feed = crate::stream::Feed {
             url: self.ws.clone(),
-            headers: vec![("Authorization", format!("Bearer {jwt}")), ("x-api-key", self.api_key.clone()), ("x-client-code", self.client_code.clone()), ("x-feed-token", feed)],
+            headers: vec![("Authorization", format!("Bearer {jwt}"))],
             hello: None,
             ping_text: Some("ping"),
             ping_every: Duration::from_secs(10),
         };
-        crate::stream::listen(feed, crate::stream::looks_like_order, on_event).await
+        crate::stream::listen(feed, crate::stream::looks_like_order, angel::parse_order_frame, on_event).await
     }
 }
 

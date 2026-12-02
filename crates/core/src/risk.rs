@@ -1,7 +1,7 @@
 //! Risk limits the admin configures. Resolution order:
 //! client+segment, client+ALL, global+segment, global+ALL, then built-in defaults.
 
-use crate::model::Segment;
+use crate::model::{Product, Segment};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +19,17 @@ pub struct RiskSetting {
     pub max_pct: f64,
     pub max_rupee: f64,
     pub grace_sec: i64,
+    /// The only product type orders may use (e.g. carry forward). None allows any.
+    /// Missing in older saved settings, which then allow any.
+    #[serde(default)]
+    pub product: Option<Product>,
+}
+
+impl RiskSetting {
+    /// Whether an order with this product type follows the rule.
+    pub fn allows(&self, product: Product) -> bool {
+        self.product.map_or(true, |p| p == product)
+    }
 }
 
 impl Default for RiskSetting {
@@ -28,6 +39,7 @@ impl Default for RiskSetting {
             max_pct: 40.0,
             max_rupee: 25_000.0,
             grace_sec: 15,
+            product: None,
         }
     }
 }
@@ -88,6 +100,21 @@ mod tests {
         assert_eq!(book.resolve("c1", Segment::Fut).max_pct, 3.0);
         assert_eq!(book.resolve("c2", Segment::Opt).max_pct, 2.0);
         assert_eq!(book.resolve("c2", Segment::Eq).max_pct, 1.0);
+    }
+
+    #[test]
+    fn product_rule_allows_only_that_product() {
+        let any = RiskSetting::default();
+        assert!(any.allows(Product::Intraday) && any.allows(Product::Carryforward));
+        let cf = RiskSetting { product: Some(Product::Carryforward), ..RiskSetting::default() };
+        assert!(cf.allows(Product::Carryforward));
+        assert!(!cf.allows(Product::Intraday));
+    }
+
+    #[test]
+    fn older_settings_without_product_allow_any() {
+        let s: RiskSetting = serde_json::from_str(r#"{"mode":"PCT","max_pct":40,"max_rupee":25000,"grace_sec":15}"#).unwrap();
+        assert_eq!(s.product, None);
     }
 
     #[test]

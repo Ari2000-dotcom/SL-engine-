@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Search } from '../icons';
 import { fetchBook } from '../api';
-import { BROKER_NAME, STATUS_LABEL, fmtClock, fmtInt, fmtPrice } from '../format';
+import { BROKER_NAME, PRODUCT_LABEL, STATUS_LABEL, fmtClock, fmtInt, fmtPrice } from '../format';
 import { usePolled } from '../hooks';
 import { KIND_LABEL, OPEN_STATES, STATE_LABEL, fmtSigned, initials, legPnl } from './bookParts';
 import { ConnectionPill, StatusPill } from './StatusPill';
@@ -33,8 +33,8 @@ const matches = (q: string, parts: (string | number | null | undefined)[]): bool
   const hay = parts.filter((p) => p != null).join(' ').toLowerCase();
   return words.every((w) => hay.includes(w));
 };
-const legText = (l: Leg) => [l.symbol, l.exchange, l.product, l.net_qty, Math.abs(l.net_qty), l.net_qty < 0 ? 'short sell' : 'long buy', l.avg_price, l.ltp, l.sl_trigger, STATUS_LABEL[l.status]];
-const orderText = (o: Order) => [o.symbol, o.exchange, o.product, o.side, o.side === 'BUY' ? 'buy' : 'sell', o.qty, o.filled_qty, o.price || 'market', o.trigger_price, o.broker_order_id, STATE_LABEL[o.state] ?? o.state, KIND_LABEL[o.kind] ?? o.kind, o.reject_reason];
+const legText = (l: Leg) => [l.symbol, l.exchange, l.product, PRODUCT_LABEL[l.product], l.net_qty, Math.abs(l.net_qty), l.net_qty < 0 ? 'short sell' : 'long buy', l.avg_price, l.ltp, l.sl_trigger, STATUS_LABEL[l.status]];
+const orderText = (o: Order) => [o.symbol, o.exchange, o.product, PRODUCT_LABEL[o.product], o.side, o.side === 'BUY' ? 'buy' : 'sell', o.qty, o.filled_qty, o.price || 'market', o.trigger_price, o.broker_order_id, STATE_LABEL[o.state] ?? o.state, KIND_LABEL[o.kind] ?? o.kind, o.reject_reason];
 
 /** One line per leg: contract, signed quantity, open P&L and stop-loss state. Built for many clients on one screen. */
 function PositionsMini({ legs, onOpen, selected }: { legs: Leg[]; onOpen: OpenLeg; selected: string | null }) {
@@ -58,7 +58,7 @@ function PositionsMini({ legs, onOpen, selected }: { legs: Leg[]; onOpen: OpenLe
               className={`click ${l.net_qty < 0 ? 'is-short' : 'is-long'} ${l.severity === 'RED' ? 'sev-red' : l.severity === 'AMBER' ? 'sev-amber' : ''} ${selected === l.leg_key ? 'is-selected' : ''}`}
               onClick={() => onOpen(l.leg_key, l)}
               {...rowKeys(() => onOpen(l.leg_key, l))}
-              title={`${l.symbol} · ${l.exchange} · ${l.product.toLowerCase()}${l.opened_ts ? ` · opened ${fmtClock(l.opened_ts)}` : ''}`}
+              title={`${l.symbol} · ${l.exchange} · ${PRODUCT_LABEL[l.product] ?? l.product}${l.opened_ts ? ` · opened ${fmtClock(l.opened_ts)}` : ''}`}
             >
               <td className="ins"><ContractLabel symbol={l.symbol} broker={l.broker} /></td>
               <td className={`num ${l.net_qty < 0 ? 'qty--short' : 'qty--long'}`}>{l.net_qty > 0 ? '+' : ''}{fmtInt(l.net_qty)}</td>

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fetchBook } from '../api';
 import { KIND_LABEL, OPEN_STATES, STATE_LABEL } from '../components/bookParts';
-import { BROKER_NAME, fmtClock, fmtDuration, fmtInt, fmtPrice, fmtRupee } from '../format';
+import { BROKER_NAME, PRODUCT_LABEL, fmtClock, fmtDuration, fmtInt, fmtPrice, fmtRupee } from '../format';
 import { usePolled } from '../hooks';
 import { buildFlow } from './Flow';
 import { parseContract, type Contract } from '../contract';
@@ -15,7 +15,7 @@ interface Props {
 }
 
 type Book = 'orders' | 'trades';
-type Status = 'all' | 'pending' | 'executed' | 'rejected' | 'cancelled' | 'nosl';
+type Status = 'all' | 'pending' | 'executed' | 'rejected' | 'cancelled' | 'nosl' | 'badprod';
 
 
 interface Col {
@@ -43,6 +43,54 @@ const STOP_KINDS = new Set(['SL_LIMIT', 'SL_MARKET', 'GTT_SL']);
 const SideTag = ({ side, long }: { side: 'BUY' | 'SELL'; long?: boolean }) => (
   <span className={`bs bs--${side === 'BUY' ? 'buy' : 'sell'}`}>{long ? side : side === 'BUY' ? 'B' : 'S'}</span>
 );
+const ProductTag = ({ product, bad }: { product: string; bad?: boolean }) => (
+  <span className={`prod prod--${product.toLowerCase()}${bad ? ' prod--bad' : ''}`} title={bad ? `${PRODUCT_LABEL[product] ?? product}: not allowed by the risk settings` : PRODUCT_LABEL[product] ?? product}>
+    {bad && <b aria-hidden="true">!</b>}
+    {PRODUCT_LABEL[product] ?? product}
+  </span>
+);
+/**
+ * Live margin for the accounts in view. It comes with every poll, so it moves as orders fill and stops
+ * trigger; the change since the last read shows for a few seconds beside it.
+ */
+function MarginReadout({ accounts, account }: { accounts: Account[]; account: string }) {
+  const scope = account === 'ALL' ? accounts : accounts.filter((a) => a.account_id === account);
+  const known = scope.filter((a) => a.funds);
+  const available = known.reduce((s, a) => s + (a.funds?.available ?? 0), 0);
+  const used = known.reduce((s, a) => s + (a.funds?.used ?? 0), 0);
+  const asOf = known.map((a) => a.funds_at ?? '').sort().pop() || null;
+  const prev = useRef<{ scope: string; value: number } | null>(null);
+  const [delta, setDelta] = useState<{ v: number; n: number } | null>(null);
+  useEffect(() => {
+    const p = prev.current;
+    prev.current = known.length ? { scope: account, value: available } : null;
+    // Only a real move in the same scope counts; switching accounts is not a change in margin.
+    if (!p || p.scope !== account || !known.length || Math.abs(available - p.value) < 1) return;
+    setDelta((d) => ({ v: available - p.value, n: (d?.n ?? 0) + 1 }));
+    const t = window.setTimeout(() => setDelta(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [available, account, known.length]);
+  if (!scope.length) return null;
+  const total = available + used;
+  const tone = !known.length ? 'none' : available < 0 ? 'neg' : total > 0 && available / total < 0.1 ? 'low' : 'ok';
+  return (
+    <div className={`ob-margin ob-margin--${tone}`} role="status" aria-live="polite" title={asOf ? `Updated ${fmtClock(asOf)} from the broker` : 'Waiting for the broker to report funds'}>
+      <span className="ob-margin__label">Available margin</span>
+      <b className="ob-margin__value">{known.length ? fmtRupee(available) : '—'}</b>
+      {delta && (
+        <span key={delta.n} className={`ob-margin__delta ob-margin__delta--${delta.v > 0 ? 'up' : 'down'}`}>
+          {delta.v > 0 ? '▲' : '▼'} {fmtRupee(Math.abs(delta.v))}
+        </span>
+      )}
+      <span className="ob-margin__sep" aria-hidden="true" />
+      <span className="ob-margin__label">Used</span>
+      <b className="ob-margin__used">{known.length ? fmtRupee(used) : '—'}</b>
+      {known.length > 0 && known.length < scope.length && <small className="ob-margin__note">{known.length} of {scope.length} accounts</small>}
+      <i className="ob-margin__live" aria-hidden="true" />
+    </div>
+  );
+}
+
 const OptTag = ({ kind }: { kind: string | null }) => (kind ? <i className={`ct-type ct-type--${kind.toLowerCase()}`}>{kind}</i> : null);
 
 const COLS: Col[] = [
@@ -60,14 +108,14 @@ const COLS: Col[] = [
   { key: 'opt', label: 'CE/PE', cell: (o) => <OptTag kind={o.c.kind} />, cls: () => 'ob-opt' },
   { key: 'contract', label: 'Strike', num: true, cell: (o) => <Strike strike={o.c.strike} kind={o.c.kind} />, cls: () => 'num ob-contract' },
   { key: 'sl', label: 'Stop-loss', cell: (o) => (o.sl === 'na' ? '' : <span className={`sl sl--${o.sl}`}>{SL_TEXT[o.sl]}</span>), title: (o) => SL_TITLE[o.sl] || undefined },
-  { key: 'product', label: 'Product', cell: (o) => o.product.slice(0, 4) },
+  { key: 'product', label: 'Product', cell: (o) => <ProductTag product={o.product} bad={o.badProd} /> },
   { key: 'type', label: 'Type', cell: (o) => KIND_LABEL[o.kind] ?? o.kind },
-  { key: 'qty', label: 'Qty', num: true, cell: (o) => fmtInt(o.qty) },
-  { key: 'traded', label: 'Traded', num: true, cell: (o) => fmtInt(o.filled_qty) },
-  { key: 'pending', label: 'Pend.', num: true, cell: (o) => fmtInt(o.pending_qty) },
-  { key: 'price', label: 'Price', num: true, cell: (o) => (o.price ? fmtPrice(o.price) : 'MKT') },
-  { key: 'trigger', label: 'Trigger', num: true, cell: (o) => (o.trigger_price != null ? fmtPrice(o.trigger_price) : '–') },
-  { key: 'value', label: 'Value', num: true, cell: (o) => fmtRupee(o.qty * o.price) },
+  { key: 'qty', label: 'Qty', num: true, cell: (o) => fmtInt(o.qty), cls: () => 'num ob-qty' },
+  { key: 'traded', label: 'Traded', num: true, cell: (o) => fmtInt(o.filled_qty), cls: (o) => (o.filled_qty > 0 ? 'num ob-fill' : 'num ob-zero') },
+  { key: 'pending', label: 'Pend.', num: true, cell: (o) => fmtInt(o.pending_qty), cls: (o) => (o.pending_qty > 0 ? 'num ob-pend' : 'num ob-zero') },
+  { key: 'price', label: 'Price', num: true, cell: (o) => (o.price ? fmtPrice(o.price) : 'MKT'), cls: (o) => (o.price ? 'num ob-px' : 'num ob-mkt') },
+  { key: 'trigger', label: 'Trigger', num: true, cell: (o) => (o.trigger_price != null ? fmtPrice(o.trigger_price) : '–'), cls: (o) => (o.trigger_price != null ? 'num ob-trig' : 'num ob-zero') },
+  { key: 'value', label: 'Value', num: true, cell: (o) => fmtRupee(o.qty * o.price), cls: () => 'num ob-val' },
   { key: 'status', label: 'Status', cell: (o) => <span className={`ob-state ob-state--${statusOf(o)}`}>{STATE_LABEL[o.state] ?? o.status_raw}</span> },
   { key: 'slIn', label: 'SL in', num: true, cell: (o) => (o.slGap !== null ? fmtDuration(o.slGap) : o.hasStop ? 'in' : '–'), cls: () => 'num ob-dim' },
   { key: 'remark', label: 'Remark', cell: (o) => o.reject_reason ?? (OPEN_STATES.has(o.state) ? o.status_raw : ''), cls: () => 'ob-remark', title: (o) => o.reject_reason ?? o.status_raw },
@@ -87,10 +135,10 @@ const PRESETS: Record<string, { label: string; keys: string[] }> = {
 // v3: strike and CE/PE share one column in the desk layout.
 const COLS_KEY = 'slg.ob.cols.v3';
 
-type Row = Order & { account: Account; cname: string; slGap: number | null; hasStop: boolean; sl: Sl; c: Contract };
+type Row = Order & { account: Account; cname: string; slGap: number | null; hasStop: boolean; sl: Sl; c: Contract; badProd: boolean };
 type TradeRow = Trade & { account: Account; cname: string; c: Contract };
 
-const statusOf = (o: Order): Exclude<Status, 'all' | 'nosl'> =>
+const statusOf = (o: Order): Exclude<Status, 'all' | 'nosl' | 'badprod'> =>
   o.state === 'COMPLETE' ? 'executed' : o.state === 'REJECTED' ? 'rejected' : o.state === 'CANCELLED' ? 'cancelled' : 'pending';
 
 /** Sections of the grouped view, in the order the desk works through them. */
@@ -127,6 +175,7 @@ const STATUS_TABS: [Status, string][] = [
   ['rejected', 'Rejected'],
   ['cancelled', 'Cancelled'],
   ['nosl', 'No SL'],
+  ['badprod', 'Wrong product'],
 ];
 
 /** The order book and trade book in the dense grid layout of a broker trading terminal (NEST, ODIN, NEXT). */
@@ -198,6 +247,7 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
         const flow = new Map(buildFlow(a.account_id, b).map((r) => [r.entry.broker_order_id, r]));
         // Positions still open, by instrument and the side that opened them.
         const open = new Set(b.legs.filter((l) => l.net_qty !== 0).map((l) => `${l.exchange}|${l.symbol}|${l.product}|${l.net_qty > 0 ? 'BUY' : 'SELL'}`));
+        const wrong = new Set(b.wrong_product ?? []);
         for (const o of b.orders) {
           const f = flow.get(o.broker_order_id);
           const isOpen = open.has(`${o.exchange}|${o.symbol}|${o.product}|${o.side}`);
@@ -209,7 +259,7 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
               : stop
                 ? stop.state === 'COMPLETE' ? 'hit' : 'placed'
                 : isOpen ? 'missing' : 'closed';
-          orders.push({ ...o, account: a, slGap: f?.stop && f.gapSecs !== null && f.gapSecs >= 0 ? f.gapSecs : null, hasStop: !!f?.stop, sl, c: parseContract(o.symbol, a.broker), cname: names.get(a.client_id) ?? a.client_id });
+          orders.push({ ...o, account: a, slGap: f?.stop && f.gapSecs !== null && f.gapSecs >= 0 ? f.gapSecs : null, hasStop: !!f?.stop, sl, c: parseContract(o.symbol, a.broker), cname: names.get(a.client_id) ?? a.client_id, badProd: wrong.has(o.broker_order_id) });
         }
         for (const t of b.trades) trades.push({ ...t, account: a, c: parseContract(t.symbol, a.broker), cname: names.get(a.client_id) ?? a.client_id });
       }
@@ -227,14 +277,15 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
   const orders = useMemo(() => (data?.orders ?? []).filter(inScope).sort((x, y) => y.order_ts.localeCompare(x.order_ts)), [data, account, side, needle]); // eslint-disable-line react-hooks/exhaustive-deps
   const trades = useMemo(() => (data?.trades ?? []).filter(inScope).sort((x, y) => y.fill_ts.localeCompare(x.fill_ts)), [data, account, side, needle]); // eslint-disable-line react-hooks/exhaustive-deps
   const counts = useMemo(() => {
-    const c = { all: orders.length, pending: 0, executed: 0, rejected: 0, cancelled: 0, nosl: 0 };
+    const c = { all: orders.length, pending: 0, executed: 0, rejected: 0, cancelled: 0, nosl: 0, badprod: 0 };
     for (const o of orders) {
       c[statusOf(o)] += 1;
       if (o.sl === 'missing') c.nosl += 1;
+      if (o.badProd) c.badprod += 1;
     }
     return c;
   }, [orders]);
-  const shown = status === 'all' ? orders : status === 'nosl' ? orders.filter((o) => o.sl === 'missing') : orders.filter((o) => statusOf(o) === status);
+  const shown = status === 'all' ? orders : status === 'nosl' ? orders.filter((o) => o.sl === 'missing') : status === 'badprod' ? orders.filter((o) => o.badProd) : orders.filter((o) => statusOf(o) === status);
   const tradedValue = trades.reduce((s, t) => s + t.qty * t.price, 0);
   const sections = grouped && status === 'all' ? GROUPS.map((g) => ({ ...g, rows: shown.filter((o) => groupOf(o) === g.id) })).filter((g) => g.rows.length > 0) : null;
   const visible = sections ? sections.flatMap((g) => (folded.includes(g.id) ? [] : g.rows)) : shown;
@@ -259,7 +310,7 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
   const renderRow = (o: Row) => {
     const k = `${o.account.account_id}:${o.broker_order_id}`;
     return (
-      <tr key={k} data-k={k} className={`${o.side === 'BUY' ? 'is-buy' : 'is-sell'}${o.sl === 'missing' ? ' is-nosl' : ''}${statusOf(o) === 'cancelled' || statusOf(o) === 'rejected' ? ' is-dead' : ''}${picked === k ? ' is-picked' : ''}`} onClick={() => setPicked(k)}>
+      <tr key={k} data-k={k} className={`${o.side === 'BUY' ? 'is-buy' : 'is-sell'}${o.sl === 'missing' ? ' is-nosl' : ''}${o.badProd ? ' is-badprod' : ''}${statusOf(o) === 'cancelled' || statusOf(o) === 'rejected' ? ' is-dead' : ''}${picked === k ? ' is-picked' : ''}`} onClick={() => setPicked(k)}>
         {cols.map((c) => <td key={c.key} className={c.cls?.(o)} title={c.title?.(o)}>{c.cell(o)}</td>)}
       </tr>
     );
@@ -275,11 +326,12 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
           <button type="button" role="tab" aria-selected={book === 'orders'} onClick={() => setBook('orders')}>Order book <i>{orders.length}</i></button>
           <button type="button" role="tab" aria-selected={book === 'trades'} onClick={() => setBook('trades')}>Trade book <i>{trades.length}</i></button>
         </div>
+        <MarginReadout accounts={view.accounts} account={account} />
         {book === 'orders' && (
           <div className="ob-status" role="group" aria-label="Order status">
             {STATUS_TABS.map(([id, label]) => (
-              <button key={id} type="button" className={`ob-chip ob-chip--${id}${id === 'nosl' && counts.nosl > 0 ? ' is-alert' : ''}`} aria-pressed={status === id} onClick={() => setStatus(id)}>
-                {label} <i>{counts[id]}</i>
+              <button key={id} type="button" className={`ob-chip ob-chip--${id}${(id === 'nosl' || id === 'badprod') && counts[id] > 0 ? ' is-alert' : ''}`} aria-pressed={status === id} onClick={() => setStatus(id)}>
+                {label} <i className={counts[id] ? undefined : 'is-zero'}>{counts[id]}</i>
               </button>
             ))}
           </div>
@@ -341,7 +393,7 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
                             <button type="button" aria-expanded={open} onClick={() => toggleFold(g.id)}>
                               <span className="ob-group__chev" aria-hidden="true">{open ? '▾' : '▸'}</span>
                               <b>{g.label}</b>
-                              <i>{g.rows.length}</i>
+                              <i className={g.rows.length ? undefined : 'is-zero'}>{g.rows.length}</i>
                               <small>{g.hint}</small>
                             </button>
                           </td>
@@ -372,10 +424,10 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
                     <td className="ob-sym" title={t.symbol}>{t.c.underlying}</td>
                     <td className="ob-dim">{t.c.expiry || '–'}</td>
                     <td className="num ob-contract"><Strike strike={t.c.strike} kind={t.c.kind} /></td>
-                    <td className="ob-dim">{t.product.slice(0, 4)}</td>
-                    <td className="num">{fmtInt(t.qty)}</td>
-                    <td className="num">{fmtPrice(t.price)}</td>
-                    <td className="num">{fmtRupee(t.qty * t.price)}</td>
+                    <td><ProductTag product={t.product} /></td>
+                    <td className="num ob-qty">{fmtInt(t.qty)}</td>
+                    <td className="num ob-px">{fmtPrice(t.price)}</td>
+                    <td className="num ob-val">{fmtRupee(t.qty * t.price)}</td>
                     <td className="mono">{t.trade_id}</td>
                     <td className="mono">{t.broker_order_id}</td>
                   </tr>
