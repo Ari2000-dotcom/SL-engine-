@@ -164,6 +164,14 @@ impl BrokerAdapter for KotakBroker {
     }
 
     async fn login(&self) -> Result<(), BrokerError> {
+        // Reuse the session from the last sign-in while Kotak still accepts it; a new TOTP login only when it does not.
+        if self.session.read().unwrap().is_some() {
+            match self.get("/quick/user/positions").await {
+                Ok(_) => return Ok(()),
+                Err(BrokerError::SessionExpired) | Err(BrokerError::Auth(_)) => *self.session.write().unwrap() = None,
+                Err(other) => return Err(other),
+            }
+        }
         let totp = crate::totp::fresh_code(&self.totp_secret).await.map_err(BrokerError::Auth)?;
         // 1. TOTP gives a view token.
         let view = self.post_login("/login/1.0/tradeApiLogin", &[], json!({ "mobileNumber": self.mobile, "ucc": self.ucc, "totp": totp })).await?;
@@ -184,6 +192,18 @@ impl BrokerAdapter for KotakBroker {
         let sid = Some(text_of(&v, "sid")).filter(|s| !s.is_empty()).unwrap_or(view_sid);
         *self.session.write().unwrap() = Some(Session { token, sid, base_url: base });
         Ok(())
+    }
+
+    fn saved_session(&self) -> Option<String> {
+        self.session.read().unwrap().as_ref().map(|s| json!({ "token": s.token, "sid": s.sid, "base_url": s.base_url }).to_string())
+    }
+
+    fn restore_session(&self, saved: &str) {
+        let Ok(v) = serde_json::from_str::<Value>(saved) else { return };
+        let (token, sid, base_url) = (text_of(&v, "token"), text_of(&v, "sid"), text_of(&v, "base_url"));
+        if !token.is_empty() && !sid.is_empty() && !base_url.is_empty() {
+            *self.session.write().unwrap() = Some(Session { token, sid, base_url });
+        }
     }
 
     async fn fetch_books(&self) -> Result<Books, BrokerError> {
@@ -243,11 +263,15 @@ impl BrokerAdapter for KotakBroker {
 
     /// Kotak's order feed: connect, then send one greeting carrying the session token and id. Order
     /// updates come back as JSON text frames.
-    async fn stream_orders(&self, on_event: &(dyn Fn() + Send + Sync)) -> Result<(), BrokerError> {
+    fn has_order_stream(&self) -> bool {
+        true
+    }
+
+    async fn stream_orders(&self, on_event: &(dyn Fn(Vec<sl_core::Order>) + Send + Sync)) -> Result<(), BrokerError> {
         let Some(s) = self.session.read().unwrap().clone() else { return Err(BrokerError::SessionExpired) };
         let hello = json!({ "type": "cn", "Authorization": s.token, "Sid": s.sid, "src": "WEB" }).to_string();
         let feed = crate::stream::Feed { url: self.ws.clone(), headers: vec![], hello: Some(hello), ping_text: None, ping_every: Duration::from_secs(25) };
-        crate::stream::listen(feed, crate::stream::looks_like_order, on_event).await
+        crate::stream::listen(feed, crate::stream::looks_like_order, crate::stream::no_orders, on_event).await
     }
 }
 

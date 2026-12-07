@@ -15,7 +15,7 @@ interface Props {
  * are open. Opening a screen adds a window, and closing one returns to its neighbour.
  */
 export function TerminalBar({ current, windows, admin, openIncidents, onGo, onClose }: Props) {
-  const items = ITEMS.filter((i) => admin || !i.adminOnly);
+  const items = ITEMS.filter((i) => (admin || !i.adminOnly) && !i.more);
   const label = (p: Page) => ITEMS.find((i) => i.id === p)?.label ?? p;
   return (
     <div className="tbar">

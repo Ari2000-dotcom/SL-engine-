@@ -4,7 +4,7 @@ export type Role = 'ADMIN' | 'CLIENT';
 export type Broker = 'KOTAK' | 'ZERODHA' | 'ANGEL';
 export type Severity = 'RED' | 'AMBER' | 'GREEN' | 'GREY';
 export type Segment = 'EQ' | 'FUT' | 'OPT' | 'CUR' | 'COM';
-export type RiskMode = 'PCT' | 'RUPEE';
+export type RiskMode = 'PCT' | 'RUPEE' | 'POINTS';
 
 export type LegStatus =
   | 'GRACE'
@@ -38,6 +38,12 @@ export interface Leg {
   limit_value: number;
   dist_pct: number | null;
   risk_rupee: number | null;
+  dist_points?: number | null;
+  limit_drift?: number;
+  /** Every stop on the leg is accepted by the exchange, not only sent. */
+  sl_confirmed?: boolean;
+  /** Same contract under another product, a stop under the wrong product, and similar. */
+  warnings?: string[];
   status: LegStatus;
   severity: Severity;
   detail: string | null;
@@ -74,6 +80,45 @@ export interface Account {
   last_error: string | null;
   latency_ms: number | null;
   polls: number;
+  /** Margin available to trade and in use, in rupees; null until the broker has reported it. */
+  funds?: { available: number; used: number } | null;
+  funds_at?: string | null;
+  /** Order websocket: null when the broker has none, else whether it is connected. */
+  order_stream?: boolean | null;
+  prices_live?: number;
+  prices_total?: number;
+  /** Day P&L of every position: booked plus open marked at the last price. */
+  mtm?: number | null;
+  realised?: number | null;
+  /** Some open positions have no live price and are left out of `mtm`. */
+  mtm_partial?: boolean;
+  /** Early warnings on the whole account. */
+  alerts?: DeskAlert[];
+}
+
+export interface DeskAlert {
+  level: Severity;
+  code: string;
+  text: string;
+  symbol: string | null;
+}
+
+export interface PositionRow {
+  exchange: string;
+  segment: Segment;
+  symbol: string;
+  product: string;
+  net_qty: number;
+  avg_price: number;
+  overnight_qty: number;
+  ltp: number | null;
+  multiplier: number;
+  buy_qty?: number;
+  sell_qty?: number;
+  buy_value?: number;
+  sell_value?: number;
+  pnl: number | null;
+  realised: number;
 }
 
 export interface ClientOverview {
@@ -93,7 +138,12 @@ export interface RiskSetting {
   mode: RiskMode;
   max_pct: number;
   max_rupee: number;
+  max_points?: number;
+  /** How far past the limit a stop may sit before it is flagged, in the mode's unit. */
+  drift?: number;
   grace_sec: number;
+  /** The only product type orders may use; null or missing allows any. */
+  product?: 'CARRYFORWARD' | 'INTRADAY' | 'DELIVERY' | 'MTF' | null;
 }
 
 export interface RiskRule {
@@ -142,6 +192,10 @@ export interface BookView {
   legs: Leg[];
   orders: Order[];
   trades: Trade[];
+  /** Order ids whose product type breaks the risk settings. */
+  wrong_product?: string[];
+  /** Every position of the day, open and closed. */
+  positions?: PositionRow[];
 }
 
 export interface LegTotals {

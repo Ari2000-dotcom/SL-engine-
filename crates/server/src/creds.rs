@@ -82,6 +82,12 @@ pub async fn put(State(s): State<Shared>, user: AuthUser, Path(id): Path<String>
         Ok(e) => acct.extra = e,
         Err(m) => return err(StatusCode::BAD_REQUEST, &m),
     }
+    // A session saved under the old details belongs to that login, so new details always sign in afresh.
+    // (A Zerodha token is the admin's pasted one and is kept.)
+    if acct.info.broker != sl_core::Broker::Zerodha {
+        acct.access_token.clear();
+        acct.token_at = None;
+    }
     let (broker, info, stored) = (acct.info.broker, acct.info.clone(), acct.clone());
     let _ = broker;
 

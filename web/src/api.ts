@@ -1,11 +1,16 @@
 import type { BookView, LegPage, RiskBook, Session } from './types';
 
 const KEY = 'slg.session';
+const REMEMBER_PREF = 'slg.rememberMe';
 
-// The session lives in localStorage so a reload, a second tab or a browser restart on the desk
-// machine stays signed in. The token inside is renewed while the desk is open (see useStayAwake).
+// "Keep me signed in" puts the session in localStorage, so a reload, a second tab or a browser
+// restart stays signed in. Without it the session lives in sessionStorage only: it survives a
+// reload of the same tab, but a new tab or a restarted browser asks for the password again.
+// The token inside is renewed while the desk is open (see useStayAwake).
 export function loadSession(): Session | null {
   try {
+    // A persistent session left from before the switch existed, or after it was turned off, is not kept.
+    if (localStorage.getItem(REMEMBER_PREF) !== '1') localStorage.removeItem(KEY);
     const raw = localStorage.getItem(KEY) ?? sessionStorage.getItem(KEY);
     return raw ? (JSON.parse(raw) as Session) : null;
   } catch {
@@ -13,13 +18,42 @@ export function loadSession(): Session | null {
   }
 }
 
-export function saveSession(s: Session | null): void {
+/** Whether the stored session is the persistent kind. */
+function rememberedNow(): boolean {
   try {
+    return localStorage.getItem(KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Store or clear the session. `remember` picks the storage; left out, it keeps the current one (token renewals). */
+export function saveSession(s: Session | null, remember?: boolean): void {
+  try {
+    const keep = remember ?? rememberedNow();
+    localStorage.removeItem(KEY);
     sessionStorage.removeItem(KEY);
-    if (s) localStorage.setItem(KEY, JSON.stringify(s));
-    else localStorage.removeItem(KEY);
+    if (s) (keep ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(s));
   } catch {
     /* storage can be blocked; the session then lives only in memory */
+  }
+}
+
+/** The last choice of the "Keep me signed in" switch; off unless the user turned it on. */
+export function loadRememberPref(): boolean {
+  try {
+    return localStorage.getItem(REMEMBER_PREF) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveRememberPref(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(REMEMBER_PREF, '1');
+    else localStorage.removeItem(REMEMBER_PREF);
+  } catch {
+    /* ignore */
   }
 }
 
@@ -78,6 +112,9 @@ async function getJson<T>(token: string, url: string, signal?: AbortSignal): Pro
 
 export const fetchBook = (token: string, accountId: string, signal?: AbortSignal) =>
   getJson<BookView>(token, `/api/accounts/${encodeURIComponent(accountId)}/book`, signal);
+
+export const fetchMtm = (token: string, signal?: AbortSignal) =>
+  getJson<{ accounts: Record<string, [number, number][]>; source?: Record<string, string> }>(token, '/api/mtm', signal);
 
 export interface LegFilter {
   severity: string;

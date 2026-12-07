@@ -60,6 +60,12 @@ fn short_leg(symbol: &str, qty: i64, avg: f64, ltp: f64) -> Position {
         overnight_qty: 0,
         ltp: Some(ltp),
         multiplier: 1.0,
+        buy_qty: 0,
+        sell_qty: 0,
+        buy_value: 0.0,
+        sell_value: 0.0,
+        cf_buy_value: 0.0,
+        cf_sell_value: 0.0,
     }
 }
 

@@ -17,6 +17,14 @@ pub fn exchange(s: &str) -> Option<Exchange> {
     })
 }
 
+/// Funds from Kite's /user/margins reply: the equity segment's `net` is the margin available to trade,
+/// `utilised.debits` what open orders and positions use.
+pub fn parse_funds(d: &Value) -> Option<Funds> {
+    let eq = &d["equity"];
+    let available = opt_f64(eq, "net")?;
+    Some(Funds { available, used: opt_f64(&eq["utilised"], "debits").unwrap_or(0.0) })
+}
+
 pub fn product(s: &str) -> Product {
     match s {
         "MIS" | "CO" | "BO" => Product::Intraday,
@@ -120,6 +128,12 @@ pub fn parse_positions(net: &Value) -> Vec<Position> {
                 overnight_qty: i64_of(p, "overnight_quantity"),
                 ltp: opt_f64(p, "last_price").filter(|l| *l > 0.0),
                 multiplier,
+                buy_qty: i64_of(p, "buy_quantity"),
+                sell_qty: i64_of(p, "sell_quantity"),
+                buy_value: f64_of(p, "buy_value"),
+                sell_value: f64_of(p, "sell_value"),
+                cf_buy_value: 0.0,
+                cf_sell_value: 0.0,
             })
         })
         .collect()
@@ -250,5 +264,17 @@ mod tests {
     fn unknown_exchange_rows_are_skipped_not_fatal() {
         let data = json!([{"order_id": "1", "exchange": "ZZZ"}]);
         assert!(parse_orders(&data, Utc::now()).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod funds_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn equity_net_is_available_margin() {
+        let d = json!({"equity": {"net": 98000.25, "available": {"live_balance": 98000.25}, "utilised": {"debits": 2000.0}}, "commodity": {"net": 0}});
+        assert_eq!(parse_funds(&d), Some(Funds { available: 98000.25, used: 2000.0 }));
     }
 }

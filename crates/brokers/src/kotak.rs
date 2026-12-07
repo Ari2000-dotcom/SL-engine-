@@ -138,6 +138,12 @@ pub fn parse_positions(data: &Value) -> Vec<Position> {
                 overnight_qty: i64_of(p, "cfBuyQty") - i64_of(p, "cfSellQty"),
                 ltp: None,
                 multiplier: opt_f64(p, "multiplier").filter(|m| *m > 0.0).unwrap_or(1.0),
+                buy_qty: buy_qty,
+                sell_qty: sell_qty,
+                buy_value: buy_amt,
+                sell_value: sell_amt,
+                cf_buy_value: f64_of(p, "cfBuyAmt"),
+                cf_sell_value: f64_of(p, "cfSellAmt"),
             })
         })
         .collect()

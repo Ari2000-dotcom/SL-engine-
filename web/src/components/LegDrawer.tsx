@@ -1,6 +1,6 @@
 import { Close } from '../icons';
 import { useEffect } from 'react';
-import { STATUS_LABEL, fmtAgo, fmtClock, fmtDuration, fmtInt, fmtPct, fmtPrice, fmtRupee } from '../format';
+import { PRODUCT_LABEL, STATUS_LABEL, fmtAgo, fmtClock, fmtDuration, fmtInt, fmtPct, fmtPrice, fmtRupee } from '../format';
 import type { Incident, Leg } from '../types';
 import { StatusPill, coverageTone, severityOf } from './StatusPill';
 import type { Lookups } from './tables';
@@ -68,7 +68,7 @@ export function LegDrawer({ leg, incident, look, now, onClose, onAck, ackBusy }:
               <dd>
                 {fmtInt(leg.net_qty)}
                 <small>
-                  {leg.net_qty < 0 ? 'short' : 'long'} · {leg.exchange} · {leg.product.toLowerCase()}
+                  {leg.net_qty < 0 ? 'short' : 'long'} · {leg.exchange} · {PRODUCT_LABEL[leg.product] ?? leg.product}
                 </small>
               </dd>
             </div>

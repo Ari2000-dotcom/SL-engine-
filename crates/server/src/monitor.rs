@@ -7,7 +7,7 @@
 use crate::state::{AccountInfo, AppState, HealthStatus};
 use chrono::{Duration as ChronoDuration, Utc};
 use sl_brokers::{BrokerAdapter, BrokerError, InstrumentKey};
-use sl_core::{Snapshot, STALE_AFTER_SECS};
+use sl_core::{Order, Snapshot, STALE_AFTER_SECS};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -15,8 +15,16 @@ use tokio::sync::Notify;
 use std::time::{Duration, Instant};
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
-/// Consecutive sign-in refusals before an account stops retrying on its own.
-const MAX_AUTH_TRIES: u32 = 3;
+/// Angel allows 1 call a second to each of the order book, trade book and positions (per client code).
+/// Two full reads of one account never start closer together than this, however many order updates
+/// arrive, so the desk stays inside that limit.
+const MIN_READ_GAP: Duration = Duration::from_millis(1200);
+/// With the order websocket connected, each order change arrives by itself, so the full read only has
+/// to catch what the socket does not carry (trades, positions, prices). It stays under the 20 s after
+/// which data counts as stale.
+const STREAM_POLL: Duration = Duration::from_secs(12);
+/// After the broker answers "rate limited", wait at least this long before the next read.
+const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(3);
 
 async fn limited<T>(f: impl Future<Output = Result<T, BrokerError>>) -> Result<T, BrokerError> {
     match tokio::time::timeout(CALL_TIMEOUT, f).await {
@@ -31,11 +39,34 @@ async fn limited<T>(f: impl Future<Output = Result<T, BrokerError>>) -> Result<T
 pub struct Control {
     pub stop: AtomicBool,
     pub wake: Notify,
+    /// Fired only by a person (Sign in, a new token). A failed sign-in waits for this and
+    /// nothing else, so order updates or timers never start another attempt by themselves.
+    pub retry: Notify,
+    /// True while the order websocket is connected and delivering, so full reads can be spaced out.
+    pub stream_up: AtomicBool,
 }
 
 impl Control {
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
+    }
+    /// Ask a parked account to try signing in again now.
+    pub fn retry_now(&self) {
+        self.retry.notify_one();
+        self.wake.notify_one();
+    }
+    /// Wait until someone asks for a retry, or the account is removed.
+    async fn park(&self) {
+        loop {
+            tokio::select! {
+                _ = self.retry.notified() => return,
+                _ = self.wake.notified() => {
+                    if self.stopped() {
+                        return;
+                    }
+                }
+            }
+        }
     }
     /// Sleep for `d`, or less if woken or stopped.
     async fn nap(&self, d: Duration) {
@@ -46,15 +77,28 @@ impl Control {
     }
 }
 
-/// Keeps the broker's order websocket open. Each order update wakes the poller, so an executed
-/// order or a new stop shows up within about a second. Polling still runs as the safety net.
-fn spawn_stream(info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, ctl: Arc<Control>) {
+/// Keeps the broker's order websocket open. An order the frame carries goes straight into the account's
+/// orders on screen, with no broker call; every update also wakes the poller so trades and positions
+/// follow (no sooner than `MIN_READ_GAP` after the last read). Polling still runs as the safety net.
+fn spawn_stream(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, ctl: Arc<Control>) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<Order>>();
+    let apply_state = state.clone();
+    let apply_id = info.account_id.clone();
+    tokio::spawn(async move {
+        while let Some(orders) = rx.recv().await {
+            apply_orders(&apply_state, &apply_id, orders).await;
+        }
+    });
     tokio::spawn(async move {
         let mut backoff = Duration::from_secs(5);
         let last_wake = std::sync::Mutex::new(Instant::now() - Duration::from_secs(5));
         while !ctl.stopped() {
             let started = Instant::now();
-            let on_event = || {
+            let on_event = |orders: Vec<Order>| {
+                ctl.stream_up.store(true, Ordering::Relaxed);
+                if !orders.is_empty() {
+                    let _ = tx.send(orders);
+                }
                 let mut last = last_wake.lock().unwrap();
                 // Updates often come in bursts; one early poll covers the burst.
                 if last.elapsed() >= Duration::from_millis(700) {
@@ -62,8 +106,16 @@ fn spawn_stream(info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, ctl: Arc<Con
                     ctl.wake.notify_one();
                 }
             };
-            if let Err(e) = adapter.stream_orders(&on_event).await {
-                tracing::debug!(account = %info.account_id, error = %e, "order websocket ended");
+            let result = adapter.stream_orders(&on_event).await;
+            ctl.stream_up.store(false, Ordering::Relaxed);
+            match result {
+                // Not signed in yet: nothing went over the network, so look again soon without backing off.
+                Err(BrokerError::SessionExpired) => {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    continue;
+                }
+                Err(e) => tracing::debug!(account = %info.account_id, error = %e, "order websocket ended"),
+                Ok(()) => tracing::debug!(account = %info.account_id, "order websocket closed"),
             }
             // A connection that held for a while resets the wait; one that failed fast backs off.
             backoff = if started.elapsed() > Duration::from_secs(60) { Duration::from_secs(5) } else { (backoff * 2).min(Duration::from_secs(120)) };
@@ -72,8 +124,100 @@ fn spawn_stream(info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, ctl: Arc<Con
     });
 }
 
+/// Puts orders from the websocket into the account's current orders at once: a changed order replaces
+/// the old copy, a new one is added. Positions and trades update with the next full read.
+async fn apply_orders(state: &AppState, account_id: &str, orders: Vec<Order>) {
+    let now = Utc::now();
+    let mut inner = state.inner.write().await;
+    let Some(snap) = inner.snapshots.get_mut(account_id) else { return };
+    for o in orders {
+        match snap.orders.iter_mut().find(|x| x.broker_order_id == o.broker_order_id) {
+            Some(old) => {
+                let placed = old.order_ts;
+                *old = o;
+                old.order_ts = placed.min(old.order_ts);
+            }
+            None => snap.orders.push(o),
+        }
+    }
+    inner.reevaluate(account_id, now);
+    drop(inner);
+    let _ = state.notify.send(());
+}
+
+/// Keeps today's one-minute candles for every contract the account has touched, for the MTM chart.
+/// Each minute it asks only for the minutes it does not have, one contract at a time, well inside
+/// the historical API's rate limit. A refusal (no historical access) is shown and retried slowly.
+fn spawn_candles(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, ctl: Arc<Control>) {
+    tokio::spawn(async move {
+        let id = info.account_id.clone();
+        loop {
+            if ctl.stopped() {
+                return;
+            }
+            let now = Utc::now();
+            let (open, close) = crate::state::session_bounds(now);
+            let to_ms = now.timestamp_millis().min(close);
+            let mut pause = Duration::from_secs(60);
+            let wanted: Vec<(InstrumentKey, i64)> = {
+                let mut inner = state.inner.write().await;
+                let ok = inner.health.iter().any(|h| h.info.account_id == id && h.status == crate::state::HealthStatus::Ok);
+                // A new trading day starts with no candles.
+                let stale_day = inner.candles.get(&id).is_some_and(|c| c.values().flatten().any(|(t, _)| *t < open));
+                if stale_day {
+                    inner.candles.remove(&id);
+                }
+                match inner.snapshots.get(&id) {
+                    Some(snap) if ok && to_ms > open => {
+                        let have = inner.candles.get(&id);
+                        let mut keys: Vec<(InstrumentKey, i64)> = snap
+                            .positions
+                            .iter()
+                            .map(|p| {
+                                let last = have.and_then(|c| c.get(&(p.exchange, p.symbol.clone()))).and_then(|v| v.last()).map(|(t, _)| *t + 60_000);
+                                (InstrumentKey { exchange: p.exchange, symbol: p.symbol.clone() }, last.unwrap_or(open))
+                            })
+                            .filter(|(_, from)| *from < to_ms)
+                            .collect();
+                        keys.sort_by(|a, b| a.0.symbol.cmp(&b.0.symbol));
+                        keys.dedup_by(|a, b| a.0 == b.0);
+                        keys
+                    }
+                    _ => Vec::new(),
+                }
+            };
+            for (key, from) in wanted {
+                if ctl.stopped() {
+                    return;
+                }
+                let from_t = chrono::DateTime::<Utc>::from_timestamp_millis(from).unwrap_or(now);
+                let to_t = chrono::DateTime::<Utc>::from_timestamp_millis(to_ms).unwrap_or(now);
+                match limited(adapter.fetch_candles(&key, from_t, to_t)).await {
+                    Ok(rows) => {
+                        let mut inner = state.inner.write().await;
+                        inner.candles_error.remove(&id);
+                        let series = inner.candles.entry(id.clone()).or_default().entry((key.exchange, key.symbol.clone())).or_default();
+                        let last = series.last().map(|(t, _)| *t).unwrap_or(i64::MIN);
+                        series.extend(rows.into_iter().filter(|(t, _)| *t > last && *t >= open));
+                    }
+                    Err(e) => {
+                        tracing::warn!(account = %id, error = %e, "candle read failed");
+                        state.inner.write().await.candles_error.insert(id.clone(), format!("Historical prices unavailable: {e}"));
+                        pause = Duration::from_secs(600);
+                        break;
+                    }
+                }
+                // About two requests a second: inside SmartAPI's historical limit with room to spare.
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            tokio::time::sleep(pause).await;
+        }
+    });
+}
+
 pub fn spawn_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, poll: Duration, ctl: Arc<Control>) {
-    spawn_stream(info.clone(), adapter.clone(), ctl.clone());
+    spawn_stream(state.clone(), info.clone(), adapter.clone(), ctl.clone());
+    spawn_candles(state.clone(), info.clone(), adapter.clone(), ctl.clone());
     tokio::spawn(async move {
         // Supervisor: if the worker ever panics, say so on the dashboard and start it again.
         loop {
@@ -95,45 +239,56 @@ pub fn spawn_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn B
 
 async fn run_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, poll: Duration, ctl: Arc<Control>) {
     let mut logged_in = false;
-    let mut login_backoff = Duration::from_secs(5);
-    let mut auth_fails = 0u32;
+    let mut last_read: Option<Instant> = None;
+    // Today's saved token is tried once on start, so a restart does not ask for Sign in again.
+    // Only the token is checked: no password or TOTP is sent, so this cannot lock the account.
+    match limited(adapter.resume_session()).await {
+        Ok(true) => {
+            logged_in = true;
+            tracing::info!(account = %info.account_id, "reused today's saved session");
+        }
+        Ok(false) => {}
+        Err(e) => tracing::warn!(account = %info.account_id, error = %e, "saved session check failed"),
+    }
     loop {
         if ctl.stopped() {
             return;
         }
         if !logged_in {
+            // Never sign in by itself: not at startup, not after a session expires, not after a failure.
+            // Brokers lock an account after a few wrong attempts, so every attempt waits for a person
+            // to press Sign in (or paste a new token).
+            mark_waiting(&state, &info.account_id).await;
+            ctl.park().await;
+            if ctl.stopped() {
+                return;
+            }
             match limited(adapter.login()).await {
                 Ok(()) => {
                     logged_in = true;
-                    auth_fails = 0;
-                    login_backoff = Duration::from_secs(5);
                     tracing::info!(account = %info.account_id, "logged in");
+                    if let Some(session) = adapter.saved_session() {
+                        crate::accounts::remember_session(&state, &info.account_id, session).await;
+                    }
                 }
                 Err(e) => {
-                    tracing::warn!(account = %info.account_id, error = %e, "login failed");
-                    // A refusal (wrong password, MPIN, TOTP secret) will not fix itself, and brokers lock an
-                    // account after a few wrong attempts. So after a few tries, stop and wait for the admin.
-                    if matches!(e, BrokerError::Auth(_)) {
-                        auth_fails += 1;
-                    } else {
-                        auth_fails = 0;
-                    }
-                    if auth_fails >= MAX_AUTH_TRIES {
-                        mark_failed(&state, &info.account_id, format!("{e}. Stopped trying after {MAX_AUTH_TRIES} refusals so the broker does not lock the account. Fix the details, then press Retry sign-in")).await;
-                        ctl.wake.notified().await; // parked until Retry sign-in, a new token, or removal
-                        auth_fails = 0;
-                        login_backoff = Duration::from_secs(5);
-                        continue;
-                    }
-                    mark_failed(&state, &info.account_id, e.to_string()).await;
-                    ctl.nap(login_backoff).await;
-                    login_backoff = (login_backoff * 2).min(Duration::from_secs(120));
+                    tracing::warn!(account = %info.account_id, error = %e, "login failed, waiting for Sign in");
+                    mark_failed(&state, &info.account_id, format!("Sign-in failed: {e}. Fix the details, then press Sign in")).await;
                     continue;
                 }
             }
         }
 
+        // Stay inside the broker's 1-call-a-second limit per book, even when updates wake us in a burst.
+        if let Some(t) = last_read {
+            let since = t.elapsed();
+            if since < MIN_READ_GAP {
+                tokio::time::sleep(MIN_READ_GAP - since).await;
+            }
+        }
         let started = Instant::now();
+        last_read = Some(started);
+        let mut rate_limited = false;
         match limited(adapter.fetch_books()).await {
             Ok(mut books) => {
                 let missing: Vec<InstrumentKey> = books
@@ -154,7 +309,19 @@ async fn run_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn B
                     }
                 }
                 let latency = started.elapsed().as_millis() as u64;
+                // Funds ride along with every poll, so margin moves as orders fill and stops trigger.
+                // A failed read keeps the last figure on screen and never costs the session.
+                let funds = match limited(adapter.fetch_funds()).await {
+                    Ok(f) => f,
+                    Err(e) => {
+                        tracing::debug!(account = %info.account_id, error = %e, "funds read failed");
+                        None
+                    }
+                };
                 let now = Utc::now();
+                let open: Vec<_> = books.positions.iter().filter(|p| p.net_qty != 0).collect();
+                let prices_total = open.len() as u32;
+                let prices_live = open.iter().filter(|p| p.ltp.is_some_and(|l| l.is_finite() && l > 0.0)).count() as u32;
                 let snap = Snapshot {
                     account_id: info.account_id.clone(),
                     client_id: info.client_id.clone(),
@@ -176,6 +343,13 @@ async fn run_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn B
                     h.last_error = None;
                     h.latency_ms = Some(latency);
                     h.polls += 1;
+                    h.order_stream = adapter.has_order_stream().then(|| ctl.stream_up.load(Ordering::Relaxed));
+                    h.prices_live = prices_live;
+                    h.prices_total = prices_total;
+                    if let Some(f) = funds {
+                        h.funds = Some(f);
+                        h.funds_at = Some(now);
+                    }
                 }
                 inner.reevaluate(&info.account_id, now);
                 drop(inner);
@@ -186,11 +360,36 @@ async fn run_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn B
                 if e.needs_relogin() {
                     logged_in = false;
                 }
+                rate_limited = matches!(e, BrokerError::RateLimited);
                 mark_failed(&state, &info.account_id, e.to_string()).await;
             }
         }
-        ctl.nap(poll).await;
+        if rate_limited {
+            // A plain sleep: order updates must not wake us straight back into the limit.
+            tokio::time::sleep(RATE_LIMIT_PAUSE).await;
+        }
+        let every = if adapter.has_order_stream() && ctl.stream_up.load(Ordering::Relaxed) { STREAM_POLL.max(poll) } else { poll };
+        ctl.nap(every).await;
     }
+}
+
+/// Shows that the account is not signed in and is waiting for a person. A sign-in error already
+/// on screen is kept, so the reason stays visible until the next attempt.
+async fn mark_waiting(state: &AppState, account_id: &str) {
+    let now = Utc::now();
+    let mut inner = state.inner.write().await;
+    if let Some(h) = inner.health.iter_mut().find(|h| h.info.account_id == account_id) {
+        if !h.last_error.as_deref().is_some_and(|m| m.starts_with("Sign-in failed")) {
+            h.status = HealthStatus::Failed;
+            h.last_error = Some("Not signed in. Press Sign in under Accounts to connect".to_string());
+        }
+    }
+    if let Some(s) = inner.snapshots.get_mut(account_id) {
+        s.healthy = false;
+    }
+    inner.reevaluate(account_id, now);
+    drop(inner);
+    let _ = state.notify.send(());
 }
 
 /// A failed poll leaves the last snapshot in place but marks it unhealthy, so every leg turns

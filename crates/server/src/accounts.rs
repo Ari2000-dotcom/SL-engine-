@@ -56,9 +56,38 @@ pub fn build_live(a: &StoredAccount, ctl: Arc<Control>) -> Live {
             let kite = Arc::new(k);
             Live { adapter: kite.clone(), kite: Some(kite), ctl }
         }
-        Broker::Angel => Live { adapter: Arc::new(AngelBroker::new(&a.api_key, extra(a, "client_code"), extra(a, "pin"), extra(a, "totp_secret"))), kite: None, ctl },
-        Broker::Kotak => Live { adapter: Arc::new(KotakBroker::new(&a.api_key, extra(a, "mobile"), extra(a, "ucc"), extra(a, "mpin"), extra(a, "totp_secret"))), kite: None, ctl },
+        Broker::Angel | Broker::Kotak => {
+            let adapter: Arc<dyn BrokerAdapter> = match a.info.broker {
+                Broker::Angel => Arc::new(AngelBroker::new(&a.api_key, extra(a, "client_code"), extra(a, "pin"), extra(a, "totp_secret"))),
+                _ => Arc::new(KotakBroker::new(&a.api_key, extra(a, "mobile"), extra(a, "ucc"), extra(a, "mpin"), extra(a, "totp_secret"))),
+            };
+            // The session from the last sign-in is handed back, so pressing Sign in again reuses it.
+            if !a.access_token.is_empty() {
+                adapter.restore_session(&a.access_token);
+            }
+            Live { adapter, kite: None, ctl }
+        }
     }
+}
+
+/// Keep the session a sign-in produced, so a later Sign in (or a server restart) reuses that token
+/// instead of logging in again. Nothing is written when the session has not changed.
+pub async fn remember_session(s: &AppState, account_id: &str, session: String) {
+    let mut store = s.store.lock().await;
+    let Some(pos) = store.data.accounts.iter().position(|a| a.info.account_id == account_id) else { return };
+    if store.data.accounts[pos].access_token == session {
+        return;
+    }
+    let mut next = store.data.clone();
+    next.accounts[pos].access_token = session;
+    next.accounts[pos].token_at = Some(Utc::now());
+    if let Some(v) = store.vault.as_ref() {
+        if let Err(e) = v.save(&next) {
+            tracing::error!(error = %e, "could not save the sign-in session");
+            return;
+        }
+    }
+    store.data = next;
 }
 
 fn broker_word(b: Broker) -> &'static str {
@@ -239,7 +268,7 @@ pub async fn add(State(s): State<Shared>, user: AuthUser, body: Result<Json<AddR
         Err(m) => return err(StatusCode::BAD_REQUEST, &m),
     };
     if req.broker != Broker::Zerodha && (present(&req.access_token) || present(&req.request_token)) {
-        return err(StatusCode::BAD_REQUEST, "This broker signs in by itself, so no token is needed.");
+        return err(StatusCode::BAD_REQUEST, "This broker signs in with its saved details, so no token is needed. Press Sign in.");
     }
     let label = req.label.as_deref().map(str::trim).filter(|l| !l.is_empty()).map(|l| l.chars().take(40).collect::<String>());
     if let Some(nc) = &req.new_client {
@@ -324,7 +353,7 @@ pub async fn add(State(s): State<Shared>, user: AuthUser, body: Result<Json<AddR
     if let Some(c) = new_client {
         inner.clients.push(c);
     }
-    inner.health.push(AccountHealth { info: info.clone(), status: HealthStatus::Connecting, last_ok: None, last_error: None, latency_ms: None, polls: 0 });
+    inner.health.push(AccountHealth { info: info.clone(), status: HealthStatus::Connecting, last_ok: None, last_error: None, latency_ms: None, polls: 0, funds: None, funds_at: None, order_stream: None, prices_live: 0, prices_total: 0, mtm: None, realised: None, mtm_partial: false, alerts: Vec::new() });
     drop(inner);
 
     let live = build_live(store.data.accounts.last().expect("just added"), Arc::new(Control::default()));
@@ -341,26 +370,27 @@ pub async fn set_session(State(s): State<Shared>, user: AuthUser, Path(id): Path
         return err(StatusCode::FORBIDDEN, "Only the administrator can manage accounts");
     }
     let req = body.map(|Json(r)| r).unwrap_or(SessionReq { access_token: None, request_token: None });
-    let (api_key, secret, auto, broker) = {
+    let (api_key, secret, auto, broker, has_token) = {
         let store = s.store.lock().await;
         match store.data.accounts.iter().find(|a| a.info.account_id == id) {
-            Some(a) => (a.api_key.clone(), a.api_secret.clone(), is_auto(a), a.info.broker),
+            Some(a) => (a.api_key.clone(), a.api_secret.clone(), is_auto(a), a.info.broker, !a.access_token.is_empty()),
             None => return err(StatusCode::NOT_FOUND, "Account not found"),
         }
     };
-    // Nothing to paste: just ask the poller to try its automatic login again now.
+    // Nothing to paste: this is the Sign in button. Accounts never sign in by themselves, so this is
+    // the one place an attempt starts (besides pasting a new token).
     if !present(&req.access_token) && !present(&req.request_token) {
-        if auto {
+        if auto || has_token {
             let store = s.store.lock().await;
             if let Some(l) = store.live.get(&id) {
-                l.ctl.wake.notify_one();
+                l.ctl.retry_now();
             }
             return StatusCode::NO_CONTENT.into_response();
         }
         return err(StatusCode::BAD_REQUEST, "Paste an access token or a request token.");
     }
     if broker != Broker::Zerodha {
-        return err(StatusCode::BAD_REQUEST, "This broker signs in by itself, so no token is needed. Use Retry sign-in.");
+        return err(StatusCode::BAD_REQUEST, "This broker signs in with its saved details, so no token is needed. Press Sign in.");
     }
     let token = match resolve_token(&api_key, secret.as_deref(), &req.access_token, &req.request_token).await {
         Ok(Some(t)) => t,
@@ -381,7 +411,7 @@ pub async fn set_session(State(s): State<Shared>, user: AuthUser, Path(id): Path
         if let Some(k) = &l.kite {
             k.set_token(&token);
         }
-        l.ctl.wake.notify_one(); // retry now instead of after the back-off
+        l.ctl.retry_now(); // a person asked: try signing in again now
     }
     StatusCode::NO_CONTENT.into_response()
 }

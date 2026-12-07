@@ -2,6 +2,7 @@
 //! except the sign-in greeting and keep-alive pings the brokers require.
 
 use crate::adapter::BrokerError;
+use sl_core::Order;
 use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -20,9 +21,15 @@ pub struct Feed {
     pub ping_every: Duration,
 }
 
-/// Connects and calls `on_event` for each text frame that `is_order` accepts. Returns when the
-/// socket closes or goes quiet; the caller reconnects.
-pub async fn listen(feed: Feed, is_order: impl Fn(&str) -> bool, on_event: &(dyn Fn() + Send + Sync)) -> Result<(), BrokerError> {
+/// Connects and calls `on_event` for each text frame that `is_order` accepts, with the orders `parse`
+/// reads from it (empty when the frame is only a signal). Returns when the socket closes or goes
+/// quiet; the caller reconnects.
+pub async fn listen(
+    feed: Feed,
+    is_order: impl Fn(&str) -> bool,
+    parse: impl Fn(&str) -> Vec<Order>,
+    on_event: &(dyn Fn(Vec<Order>) + Send + Sync),
+) -> Result<(), BrokerError> {
     let mut req = feed.url.as_str().into_client_request().map_err(|e| BrokerError::Http(e.to_string()))?;
     for (k, v) in &feed.headers {
         req.headers_mut().insert(*k, v.parse().map_err(|_| BrokerError::Parse(format!("bad header {k}")))?);
@@ -43,12 +50,17 @@ pub async fn listen(feed: Feed, is_order: impl Fn(&str) -> bool, on_event: &(dyn
                 Err(_) => return Err(BrokerError::Http("order websocket went quiet".into())),
                 Ok(None) => return Ok(()),
                 Ok(Some(Err(e))) => return Err(BrokerError::Http(format!("websocket: {e}"))),
-                Ok(Some(Ok(Message::Text(t)))) => { if is_order(&t) { on_event(); } }
+                Ok(Some(Ok(Message::Text(t)))) => { if is_order(&t) { on_event(parse(&t)); } }
                 Ok(Some(Ok(Message::Close(_)))) => return Ok(()),
                 Ok(Some(Ok(_))) => {}
             },
         }
     }
+}
+
+/// For brokers whose frames are only a "something changed" signal.
+pub fn no_orders(_frame: &str) -> Vec<Order> {
+    Vec::new()
 }
 
 /// True for the JSON frames that report an order update.
@@ -86,7 +98,7 @@ mod tests {
         });
         let count = std::sync::atomic::AtomicUsize::new(0);
         let feed = Feed { url: format!("ws://{addr}"), headers: vec![("x-test", "1".into())], hello: Some("hi".into()), ping_text: None, ping_every: Duration::from_secs(30) };
-        let r = listen(feed, looks_like_order, &|| {
+        let r = listen(feed, looks_like_order, no_orders, &|_orders| {
             count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         })
         .await;

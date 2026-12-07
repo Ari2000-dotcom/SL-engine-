@@ -35,9 +35,11 @@ fn h(headers: &HeaderMap, k: &str) -> String {
 #[derive(Clone)]
 struct AngelState {
     jwt_valid: Arc<Mutex<bool>>,
+    logins: Arc<Mutex<u32>>,
 }
 
-async fn angel_login(headers: HeaderMap, Json(b): Json<Value>) -> Json<Value> {
+async fn angel_login(State(s): State<AngelState>, headers: HeaderMap, Json(b): Json<Value>) -> Json<Value> {
+    *s.logins.lock().unwrap() += 1;
     let ok = h(&headers, "x-privatekey") == "shortkey"
         && b["clientcode"] == "A123"
         && b["password"] == "4321"
@@ -85,6 +87,13 @@ async fn angel_positions(State(s): State<AngelState>, headers: HeaderMap) -> Jso
     }]}))
 }
 
+async fn angel_rms(State(s): State<AngelState>, headers: HeaderMap) -> Json<Value> {
+    if let Some(e) = angel_gate(&s, &headers) {
+        return e;
+    }
+    Json(json!({"status": true, "data": {"net": "1000.00", "availablecash": "1000.00"}}))
+}
+
 async fn angel_quote(State(s): State<AngelState>, headers: HeaderMap, Json(b): Json<Value>) -> Json<Value> {
     if let Some(e) = angel_gate(&s, &headers) {
         return e;
@@ -95,7 +104,7 @@ async fn angel_quote(State(s): State<AngelState>, headers: HeaderMap, Json(b): J
 }
 
 async fn angel_stand_in() -> (String, AngelState) {
-    let st = AngelState { jwt_valid: Arc::new(Mutex::new(true)) };
+    let st = AngelState { jwt_valid: Arc::new(Mutex::new(true)), logins: Arc::new(Mutex::new(0)) };
     let url = serve(
         Router::new()
             .route("/rest/auth/angelbroking/user/v1/loginByPassword", post(angel_login))
@@ -103,6 +112,7 @@ async fn angel_stand_in() -> (String, AngelState) {
             .route("/rest/secure/angelbroking/order/v1/getTradeBook", get(angel_trades))
             .route("/rest/secure/angelbroking/order/v1/getPosition", get(angel_positions))
             .route("/rest/secure/angelbroking/market/v1/quote/", post(angel_quote))
+            .route("/rest/secure/angelbroking/user/v1/getRMS", get(angel_rms))
             .with_state(st.clone()),
     )
     .await;
@@ -146,6 +156,28 @@ async fn angel_an_ended_session_asks_for_a_new_login() {
 }
 
 #[tokio::test]
+async fn angel_sign_in_again_reuses_the_saved_session() {
+    let (url, st) = angel_stand_in().await;
+    let a = AngelBroker::with_base(&url, "shortkey", "A123", "4321", SECRET);
+    a.login().await.unwrap();
+    a.login().await.unwrap();
+    assert_eq!(*st.logins.lock().unwrap(), 1, "a second Sign in reuses the token");
+    // A restart: a new connection gets the stored session back and does not log in again.
+    let saved = a.saved_session().expect("a session after login");
+    let b = AngelBroker::with_base(&url, "shortkey", "A123", "4321", SECRET);
+    b.restore_session(&saved);
+    b.login().await.unwrap();
+    assert!(b.fetch_books().await.is_ok());
+    assert_eq!(*st.logins.lock().unwrap(), 1);
+    // A session the broker no longer accepts means a fresh login.
+    let c = AngelBroker::with_base(&url, "shortkey", "A123", "4321", SECRET);
+    c.restore_session(r#"{"jwt":"OLD","feed":"F"}"#);
+    c.login().await.unwrap();
+    assert_eq!(*st.logins.lock().unwrap(), 2);
+    assert!(c.fetch_books().await.is_ok());
+}
+
+#[tokio::test]
 async fn angel_refuses_the_secret_key_before_calling_anyone() {
     let a = AngelBroker::with_base("http://127.0.0.1:9", "1b4c3f1e-9d5a-4a3e-8c11-0a1b2c3d4e5f", "A123", "4321", SECRET);
     assert!(matches!(a.login().await, Err(BrokerError::Auth(m)) if m.contains("secret key")));
@@ -156,12 +188,14 @@ async fn angel_refuses_the_secret_key_before_calling_anyone() {
 #[derive(Clone)]
 struct KotakState {
     own_url: Arc<Mutex<String>>,
+    logins: Arc<Mutex<u32>>,
 }
 
-async fn kotak_login(headers: HeaderMap, Json(b): Json<Value>) -> Json<Value> {
+async fn kotak_login(State(s): State<KotakState>, headers: HeaderMap, Json(b): Json<Value>) -> Json<Value> {
     if h(&headers, "neo-fin-key") != "neotradeapi" || h(&headers, "authorization") != "consumer-token" {
         return Json(json!({"status": "error", "message": "Missing required field 'NeoFinKey'"}));
     }
+    *s.logins.lock().unwrap() += 1;
     if b["ucc"] == "U123" && b["mobileNumber"] == "+919999999999" && totp_ok(b["totp"].as_str().unwrap_or("")) {
         Json(json!({"data": {"token": "VT", "sid": "VS", "kType": "View"}}))
     } else {
@@ -219,7 +253,11 @@ async fn kotak_ltp(headers: HeaderMap, Path(list): Path<String>) -> Response {
 }
 
 async fn kotak_stand_in() -> String {
-    let st = KotakState { own_url: Arc::new(Mutex::new(String::new())) };
+    kotak_stand_in_counted().await.0
+}
+
+async fn kotak_stand_in_counted() -> (String, KotakState) {
+    let st = KotakState { own_url: Arc::new(Mutex::new(String::new())), logins: Arc::new(Mutex::new(0)) };
     let url = serve(
         Router::new()
             .route("/login/1.0/tradeApiLogin", post(kotak_login))
@@ -232,7 +270,26 @@ async fn kotak_stand_in() -> String {
     )
     .await;
     *st.own_url.lock().unwrap() = url.clone();
-    url
+    (url, st)
+}
+
+#[tokio::test]
+async fn kotak_sign_in_again_reuses_the_saved_session() {
+    let (url, st) = kotak_stand_in_counted().await;
+    let k = KotakBroker::with_login_base(&url, "consumer-token", "+919999999999", "U123", "246810", SECRET);
+    k.login().await.unwrap();
+    k.login().await.unwrap();
+    assert_eq!(*st.logins.lock().unwrap(), 1, "a second Sign in reuses the token");
+    let saved = k.saved_session().expect("a session after login");
+    let b = KotakBroker::with_login_base(&url, "consumer-token", "+919999999999", "U123", "246810", SECRET);
+    b.restore_session(&saved);
+    b.login().await.unwrap();
+    assert!(b.fetch_books().await.is_ok());
+    assert_eq!(*st.logins.lock().unwrap(), 1);
+    let c = KotakBroker::with_login_base(&url, "consumer-token", "+919999999999", "U123", "246810", SECRET);
+    c.restore_session(&format!(r#"{{"token":"OLD","sid":"OLD","base_url":"{url}"}}"#));
+    c.login().await.unwrap();
+    assert_eq!(*st.logins.lock().unwrap(), 2, "a rejected session means a fresh login");
 }
 
 #[tokio::test]
