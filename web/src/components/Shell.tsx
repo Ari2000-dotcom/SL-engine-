@@ -2,23 +2,24 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { BROKER_NAME } from '../format';
 import { Tooltip } from './arc/tooltip/tooltip';
 import { ActiveGlide } from './ActiveGlide';
-import { Asleep, ChartColumn, DataTable, FlowIcon, Folders, Layers, UserMultiple, Close, ConnectionSignal, Dashboard, Light, Logout, Notification, NotificationOff, Search, Security, Settings, SidePanelClose, SidePanelOpen, WarningAlt } from '../icons';
+import { Asleep, StatProtected, ChartColumn, DataTable, FlowIcon, Folders, Layers, UserMultiple, Close, ConnectionSignal, Dashboard, Light, Logout, Notification, NotificationOff, Search, Security, Settings, SidePanelClose, SidePanelOpen, WarningAlt } from '../icons';
 import type { Link } from '../hooks';
 import type { Account, ClientOverview, Role } from '../types';
 
-export type Page = 'overview' | 'book' | 'flow' | 'orders' | 'analysis' | 'legs' | 'clients' | 'incidents' | 'accounts' | 'risk';
+export type Page = 'check' | 'overview' | 'book' | 'flow' | 'orders' | 'analysis' | 'legs' | 'clients' | 'incidents' | 'accounts' | 'risk';
 
-export const ITEMS: { id: Page; label: string; adminOnly?: boolean }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'book', label: 'Account books' },
-  { id: 'orders', label: 'Order book' },
-  { id: 'flow', label: 'Order flow' },
-  { id: 'analysis', label: 'Analysis' },
-  { id: 'legs', label: 'Open legs' },
-  { id: 'incidents', label: 'Incidents' },
-  { id: 'clients', label: 'Clients', adminOnly: true },
-  { id: 'accounts', label: 'Connections', adminOnly: true },
-  { id: 'risk', label: 'Risk settings', adminOnly: true },
+export const ITEMS: { id: Page; label: string; adminOnly?: boolean; more?: boolean }[] = [
+  { id: 'check', label: 'SL check' },
+  { id: 'accounts', label: 'Accounts', adminOnly: true },
+  { id: 'book', label: 'Books' },
+  { id: 'incidents', label: 'Alerts' },
+  { id: 'risk', label: 'SL rules', adminOnly: true },
+  { id: 'overview', label: 'Overview', more: true },
+  { id: 'orders', label: 'Order book', more: true },
+  { id: 'flow', label: 'Order flow', more: true },
+  { id: 'analysis', label: 'Analysis', more: true },
+  { id: 'legs', label: 'Open legs', more: true },
+  { id: 'clients', label: 'Clients', adminOnly: true, more: true },
 ];
 
 // NSE cash hours, Monday to Friday 09:15 to 15:30 IST. Holidays are not modelled.
@@ -168,7 +169,7 @@ export function Command(p: CommandProps) {
 }
 
 // Each screen has its own icon, since the activity bar shows icons only.
-const PAGE_ICONS = { overview: Dashboard, book: Folders, orders: DataTable, flow: FlowIcon, analysis: ChartColumn, clients: UserMultiple, legs: Layers, incidents: WarningAlt, accounts: ConnectionSignal, risk: Settings };
+const PAGE_ICONS = { check: StatProtected, overview: Dashboard, book: Folders, orders: DataTable, flow: FlowIcon, analysis: ChartColumn, clients: UserMultiple, legs: Layers, incidents: WarningAlt, accounts: ConnectionSignal, risk: Settings };
 const SIDEBAR_ID = 'desk-sidebar';
 
 interface NavigationProps {
@@ -201,8 +202,9 @@ export function Navigation({ page, onPage, role, username, openIncidents, open, 
     return () => drawer.close();
   }, [mobile, open]);
 
-  const deskItems = ITEMS.filter((item) => !item.adminOnly);
-  const adminItems = ITEMS.filter((item) => item.adminOnly);
+  const allowed = ITEMS.filter((item) => !item.adminOnly || role === 'ADMIN');
+  const deskItems = allowed.filter((item) => !item.more);
+  const adminItems = allowed.filter((item) => item.more);
   const group = (label: string, items: typeof ITEMS, offset = 0) => (
     <div className="sidebar__group">
       <span className="sidebar__label">{label}</span>
@@ -227,8 +229,8 @@ export function Navigation({ page, onPage, role, username, openIncidents, open, 
         {mobile && <button type="button" className="iconbtn" onClick={onClose} aria-label="Close navigation"><Close size={20} aria-hidden="true" /></button>}
       </div>
       <nav className="sidebar__nav" aria-label="Sections">
-        {group('Monitor', deskItems)}
-        {role === 'ADMIN' && group('Administration', adminItems, deskItems.length)}
+        {group('Desk', deskItems)}
+        {group('More', adminItems, deskItems.length)}
       </nav>
       <div className="sidebar__profile">
         <span className="sidebar__avatar" aria-hidden="true">{username.slice(0, 1)}</span>

@@ -29,6 +29,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/state", get(get_state))
         .route("/api/legs", get(get_legs))
         .route("/api/accounts/:id/book", get(get_book))
+        .route("/api/mtm", get(get_mtm))
         .route("/api/incidents/:id/ack", post(ack))
         .route("/api/risk", get(get_risk).put(put_risk))
         .route("/api/admin/accounts", get(crate::accounts::list).post(crate::accounts::add))
@@ -130,6 +131,12 @@ async fn get_book(State(s): State<Shared>, user: AuthUser, Path(id): Path<String
     }
 }
 
+async fn get_mtm(State(s): State<Shared>, user: AuthUser) -> impl IntoResponse {
+    let inner = s.inner.read().await;
+    let (accounts, source) = inner.mtm_view(user.role, user.client_id.as_deref(), Utc::now());
+    Json(serde_json::json!({ "accounts": accounts, "source": source }))
+}
+
 async fn get_state(State(s): State<Shared>, user: AuthUser) -> impl IntoResponse {
     let inner = s.inner.read().await;
     Json(inner.view(user.role, user.client_id.as_deref(), Utc::now()))
@@ -178,7 +185,13 @@ pub fn validate(book: &RiskBook) -> Result<(), String> {
             RiskMode::Rupee if !(s.max_rupee.is_finite() && s.max_rupee >= 0.0) => {
                 return Err("Maximum loss in rupees must be zero or more".into());
             }
+            RiskMode::Points if !(s.max_points.is_finite() && s.max_points > 0.0) => {
+                return Err("Maximum loss in points must be above 0".into());
+            }
             _ => {}
+        }
+        if !(s.drift.is_finite() && s.drift >= 0.0) {
+            return Err("Allowed drift must be zero or more".into());
         }
         if !(0..=3600).contains(&s.grace_sec) {
             return Err("Grace period must be between 0 and 3600 seconds".into());
@@ -276,11 +289,11 @@ mod tests {
     #[test]
     fn only_the_active_mode_field_is_checked() {
         // Rupee mode may carry a junk percent value, and the other way round.
-        let rupee = RiskSetting { mode: RiskMode::Rupee, max_pct: f64::NAN, max_rupee: 5000.0, grace_sec: 15, product: None };
+        let rupee = RiskSetting { mode: RiskMode::Rupee, max_pct: f64::NAN, max_rupee: 5000.0, max_points: 0.0, drift: 0.0, grace_sec: 15, product: None };
         assert!(validate(&RiskBook { rules: vec![rule(None, None, rupee)] }).is_ok());
-        let pct = RiskSetting { mode: RiskMode::Pct, max_pct: 40.0, max_rupee: f64::NAN, grace_sec: 15, product: None };
+        let pct = RiskSetting { mode: RiskMode::Pct, max_pct: 40.0, max_rupee: f64::NAN, max_points: 0.0, drift: 0.0, grace_sec: 15, product: None };
         assert!(validate(&RiskBook { rules: vec![rule(None, None, pct)] }).is_ok());
-        let bad = RiskSetting { mode: RiskMode::Pct, max_pct: 0.0, max_rupee: 1.0, grace_sec: 15, product: None };
+        let bad = RiskSetting { mode: RiskMode::Pct, max_pct: 0.0, max_rupee: 1.0, max_points: 0.0, drift: 0.0, grace_sec: 15, product: None };
         assert!(validate(&RiskBook { rules: vec![rule(None, None, bad)] }).is_err());
     }
 

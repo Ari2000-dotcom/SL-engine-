@@ -11,6 +11,8 @@ pub enum RiskMode {
     Pct,
     /// Maximum loss per leg in rupees.
     Rupee,
+    /// Maximum loss distance in premium points per unit (trigger minus fill price).
+    Points,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -18,6 +20,13 @@ pub struct RiskSetting {
     pub mode: RiskMode,
     pub max_pct: f64,
     pub max_rupee: f64,
+    /// The limit in Points mode. Missing in older saved settings.
+    #[serde(default)]
+    pub max_points: f64,
+    /// How far past the limit a stop may sit before it is flagged, in the mode's own unit
+    /// (percentage points, rupees or premium points). A 60% rule with 2 of drift accepts 61.5%, flags 65%.
+    #[serde(default = "default_drift")]
+    pub drift: f64,
     pub grace_sec: i64,
     /// The only product type orders may use (e.g. carry forward). None allows any.
     /// Missing in older saved settings, which then allow any.
@@ -25,7 +34,25 @@ pub struct RiskSetting {
     pub product: Option<Product>,
 }
 
+fn default_drift() -> f64 {
+    2.0
+}
+
 impl RiskSetting {
+    /// The configured limit in the active mode's unit.
+    pub fn limit(&self) -> f64 {
+        match self.mode {
+            RiskMode::Pct => self.max_pct,
+            RiskMode::Rupee => self.max_rupee,
+            RiskMode::Points => self.max_points,
+        }
+    }
+
+    /// The drift, made safe: never negative, never NaN.
+    pub fn drift(&self) -> f64 {
+        if self.drift.is_finite() { self.drift.max(0.0) } else { 0.0 }
+    }
+
     /// Whether an order with this product type follows the rule.
     pub fn allows(&self, product: Product) -> bool {
         self.product.map_or(true, |p| p == product)
@@ -38,6 +65,8 @@ impl Default for RiskSetting {
             mode: RiskMode::Pct,
             max_pct: 40.0,
             max_rupee: 25_000.0,
+            max_points: 50.0,
+            drift: default_drift(),
             grace_sec: 15,
             product: None,
         }
@@ -115,6 +144,13 @@ mod tests {
     fn older_settings_without_product_allow_any() {
         let s: RiskSetting = serde_json::from_str(r#"{"mode":"PCT","max_pct":40,"max_rupee":25000,"grace_sec":15}"#).unwrap();
         assert_eq!(s.product, None);
+    }
+
+    #[test]
+    fn older_settings_get_the_default_drift() {
+        let s: RiskSetting = serde_json::from_str(r#"{"mode":"PCT","max_pct":60,"max_rupee":25000,"grace_sec":15}"#).unwrap();
+        assert_eq!(s.drift, 2.0);
+        assert_eq!(s.max_points, 0.0);
     }
 
     #[test]

@@ -2042,6 +2042,7 @@ dependencies = [
  "sha2 0.10.9",
  "sl-brokers",
  "sl-core",
+ "sl-store",
  "thiserror 1.0.69",
  "tokio",
  "tower-http 0.5.2",

@@ -353,7 +353,7 @@ pub async fn add(State(s): State<Shared>, user: AuthUser, body: Result<Json<AddR
     if let Some(c) = new_client {
         inner.clients.push(c);
     }
-    inner.health.push(AccountHealth { info: info.clone(), status: HealthStatus::Connecting, last_ok: None, last_error: None, latency_ms: None, polls: 0, funds: None, funds_at: None });
+    inner.health.push(AccountHealth { info: info.clone(), status: HealthStatus::Connecting, last_ok: None, last_error: None, latency_ms: None, polls: 0, funds: None, funds_at: None, order_stream: None, prices_live: 0, prices_total: 0, mtm: None, realised: None, mtm_partial: false, alerts: Vec::new() });
     drop(inner);
 
     let live = build_live(store.data.accounts.last().expect("just added"), Arc::new(Control::default()));

@@ -21,16 +21,16 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --chrome: #3c3c3c;        // activity bar, title bar, tabs strip, status bar
-  --bg: #3c3c3c;
-  --surface: #1e1e1e;       // panels and grids, the editor surface
+  --chrome: #181818;        // activity bar, title bar, tabs strip, status bar
+  --bg: #181818;
+  --surface: #1f1f1f;       // panels and grids, the editor surface
   --surface-2: #252526;     // panel headers, filter bands, footers
   --surface-3: #37373d;     // hover on controls, avatars, count pills
-  --well: #3c3c3c;          // inputs, selects, buttons (VS Code input background)
-  --line: #2d2d2d;
-  --line-strong: #474747;
+  --well: #2d2d2d;          // inputs, selects, buttons (VS Code input background)
+  --line: #2b2b2b;
+  --line-strong: #3c3c3c;
   --hair: #2a2a2a;
-  --rule: #2d2d2d;
+  --rule: #2b2b2b;
   --panel-edge: #252526;
   --strip-edge: #252526;
   --toolbar-bg: var(--chrome);
@@ -43,7 +43,7 @@
   --text-2: #9d9d9d;        // labels, secondary columns (VS Code description text)
   --text-3: #858585;        // cancelled rows, hints: still 5:1 on #1F1F1F
 
-  --accent: #007acc;
+  --accent: #0078d4;
   --accent-text: #3794ff;   // the accent when it is text on the dark surface
   --accent-fill: #0e639c;
   --accent-ink: #ffffff;
@@ -52,19 +52,19 @@
   --wash: #2a2d2e;
   --wash-2: #37373d;
 
-  --grid-bg: #1e1e1e;
+  --grid-bg: #1f1f1f;
   --grid-zebra: #212121;
-  --strip: #303031;         // panel header strip, like a VS Code tab bar
+  --strip: #181818;         // panel header strip, like a VS Code tab bar
   --side-panel: #252526;    // side-panel surface: summary strips, filter bands
-  --activity: #333333;      // activity bar
+  --activity: #181818;      // activity bar
   --grid-head: #252526;
   --grid-head-text: #bbbbbb;
-  --grid-line: #2d2d2d;
+  --grid-line: #2b2b2b;
   --row-hover: #2a2d2e;     // VS Code list hover
   --row-pick: #37373d;      // VS Code list active selection
 
   // Stop-loss signal, in VS Code's error / warning / added hues.
-  --sl-none: #f85149;        // edge
+  --sl-none: #f14c4c;        // edge
   --sl-none-text: #ff8a80;
   --sl-none-row: #332323;    // 10% of the red over the surface, like a removed diff line
   --sl-none-row-hover: #3b2626;
@@ -77,7 +77,7 @@
   --sl-warn-row-hover: #36321e;
   --sl-warn-tag: #3d3612;
   --sl-warn-tag-edge: #6b5c12;
-  --sl-ok: #73c991;
+  --sl-ok: #4ec9b0;
   --sl-wait: #9d9d9d;
 
   --red: var(--sl-none-text);

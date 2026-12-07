@@ -108,7 +108,14 @@ async fn main() -> Result<()> {
     }
 
     let index = format!("{web_dir}/index.html");
-    let app = api::router(state).fallback_service(ServeDir::new(&web_dir).not_found_service(ServeFile::new(index)));
+    // The page must be checked on every load, or a browser keeps an old desk after an update. The
+    // built assets carry a hash in their names, so revalidating them costs a 304 and nothing more.
+    let web = tower_http::set_header::SetResponseHeader::if_not_present(
+        ServeDir::new(&web_dir).not_found_service(ServeFile::new(index)),
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache"),
+    );
+    let app = api::router(state).fallback_service(web);
 
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!("SL Guardian listening on http://{bind}");

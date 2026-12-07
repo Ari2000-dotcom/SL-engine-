@@ -1,7 +1,6 @@
 import { Add, TrashCan } from '../icons';
 import { useState } from 'react';
 import { saveRisk } from '../api';
-import { PageHead } from '../components/cards';
 import { NumberField } from '../components/arc/number-field/number-field';
 import Toast from '../components/arc/toast/toast';
 import Alert from '../components/arc/alert/alert';
@@ -11,7 +10,7 @@ import type { RiskRule, RiskSetting, Segment, StateView } from '../types';
 
 const SEGMENTS: Segment[] = ['EQ', 'FUT', 'OPT', 'CUR', 'COM'];
 const ALL = '__all__';
-const DEFAULT: RiskSetting = { mode: 'PCT', max_pct: 40, max_rupee: 25000, grace_sec: 15, product: null };
+const DEFAULT: RiskSetting = { mode: 'PCT', max_pct: 60, max_rupee: 25000, max_points: 50, drift: 2, grace_sec: 15, product: null };
 const ANY = '__any__';
 const PRODUCTS: { value: string; label: string }[] = [
   { value: ANY, label: 'Any product' },
@@ -33,11 +32,28 @@ function validate(rules: RiskRule[]): string | null {
     // Only the field for the chosen mode matters; the other one is ignored.
     if (s.mode === 'PCT' && !(s.max_pct > 0 && s.max_pct <= 1000)) return 'Maximum loss % must be above 0 and at most 1000.';
     if (s.mode === 'RUPEE' && !(s.max_rupee >= 0)) return 'Maximum loss in rupees must be zero or more.';
+    if (s.mode === 'POINTS' && !((s.max_points ?? 0) > 0)) return 'Maximum loss in points must be above 0.';
+    if (!((s.drift ?? 0) >= 0)) return 'Allowed drift must be zero or more.';
     if (!(Number.isInteger(s.grace_sec) && s.grace_sec >= 0 && s.grace_sec <= 3600)) {
       return 'Grace period must be a whole number of seconds from 0 to 3600.';
     }
   }
   return null;
+}
+
+/** The rule as a sentence with numbers: what the desk will accept for a sell at ₹100. */
+function example(s: RiskSetting): string {
+  const drift = Number.isFinite(s.drift) ? s.drift! : 0;
+  if (s.mode === 'PCT') {
+    const at = 100 * (1 + s.max_pct / 100);
+    const up = 100 * (1 + (s.max_pct + drift) / 100);
+    return `Example: sold at ₹100. The stop-loss should be at ₹${at.toFixed(2)}; anything up to ₹${up.toFixed(2)} is accepted, higher is flagged.`;
+  }
+  if (s.mode === 'POINTS') {
+    const p = s.max_points ?? 0;
+    return `Example: sold at ₹100. The stop-loss should be at ₹${(100 + p).toFixed(2)}; anything up to ₹${(100 + p + drift).toFixed(2)} is accepted, higher is flagged.`;
+  }
+  return `Example: a position may lose at most ₹${Math.round(s.max_rupee + drift).toLocaleString('en-IN')} if its stop-loss is hit; more is flagged.`;
 }
 
 export function Risk({ view, token }: { view: StateView; token: string }) {
@@ -64,6 +80,8 @@ export function Risk({ view, token }: { view: StateView; token: string }) {
           ...r.setting,
           max_pct: Number.isFinite(r.setting.max_pct) ? r.setting.max_pct : DEFAULT.max_pct,
           max_rupee: Number.isFinite(r.setting.max_rupee) ? r.setting.max_rupee : DEFAULT.max_rupee,
+          max_points: Number.isFinite(r.setting.max_points) ? r.setting.max_points : DEFAULT.max_points,
+          drift: Number.isFinite(r.setting.drift) ? r.setting.drift : DEFAULT.drift,
         },
       }));
       await saveRisk(token, { rules: clean });
@@ -78,7 +96,6 @@ export function Risk({ view, token }: { view: StateView; token: string }) {
 
   return (
     <>
-      <PageHead title="Risk settings" count={`${rules.length} ${rules.length === 1 ? 'rule' : 'rules'}`} />
       <section className="core risk-rules" aria-label="Loss limits">
         <div className="core__head">
           <h2>Loss limits</h2>
@@ -87,8 +104,11 @@ export function Risk({ view, token }: { view: StateView; token: string }) {
         <form className="risk-form" onSubmit={(e) => { e.preventDefault(); void save(); }} noValidate>
           {rules.map((r, i) => {
             const defaultRule = r.client_id === null && r.segment === null;
-            const percent = r.setting.mode === 'PCT';
-            const limit = percent ? 'max_pct' : 'max_rupee';
+            const mode = r.setting.mode;
+            const percent = mode === 'PCT';
+            const limit = mode === 'PCT' ? 'max_pct' : mode === 'POINTS' ? 'max_points' : 'max_rupee';
+            const unit = mode === 'PCT' ? '%' : mode === 'POINTS' ? ' pts' : undefined;
+            const limitValue = r.setting[limit] ?? DEFAULT[limit]!;
             return (
               <fieldset key={i} className="risk-rule">
                 <legend>{defaultRule ? 'Default rule' : `Rule ${i + 1}`}</legend>
@@ -111,18 +131,29 @@ export function Risk({ view, token }: { view: StateView; token: string }) {
                     label="Check loss by"
                     value={r.setting.mode}
                     onValueChange={(v) => patch(i, (x) => ({ ...x, setting: { ...x.setting, mode: v as RiskSetting['mode'] } }))}
-                    options={[{ value: 'PCT', label: '% of entry price' }, { value: 'RUPEE', label: 'Rupees per leg' }]}
+                    options={[{ value: 'PCT', label: '% of fill price' }, { value: 'POINTS', label: 'Premium points' }, { value: 'RUPEE', label: 'Rupees per leg' }]}
                   />
                   <NumberField
                     size="sm"
-                    label={percent ? 'Maximum loss (%)' : 'Maximum loss (₹)'}
-                    value={Number.isNaN(r.setting[limit]) ? DEFAULT[limit] : r.setting[limit]}
+                    label={mode === 'PCT' ? 'SL at (% from fill)' : mode === 'POINTS' ? 'SL at (points from fill)' : 'Maximum loss (₹)'}
+                    value={Number.isNaN(limitValue) ? DEFAULT[limit]! : limitValue}
                     min={0}
                     max={percent ? 1000 : 100000000}
-                    step={percent ? 0.5 : 100}
-                    suffix={percent ? '%' : undefined}
-                    prefix={percent ? undefined : '₹'}
+                    step={mode === 'RUPEE' ? 100 : 0.5}
+                    suffix={unit}
+                    prefix={mode === 'RUPEE' ? '₹' : undefined}
                     onValueChange={(v) => patch(i, (x) => ({ ...x, setting: { ...x.setting, [limit]: v } }))}
+                  />
+                  <NumberField
+                    size="sm"
+                    label="Allowed drift"
+                    value={Number.isFinite(r.setting.drift) ? r.setting.drift! : DEFAULT.drift!}
+                    min={0}
+                    max={mode === 'RUPEE' ? 100000000 : 100}
+                    step={mode === 'RUPEE' ? 100 : 0.5}
+                    suffix={unit}
+                    prefix={mode === 'RUPEE' ? '₹' : undefined}
+                    onValueChange={(v) => patch(i, (x) => ({ ...x, setting: { ...x.setting, drift: v } }))}
                   />
                   <Select
                     label="Allowed product"
@@ -150,10 +181,11 @@ export function Risk({ view, token }: { view: StateView; token: string }) {
                     </button>
                   )}
                 </div>
+                <p className="risk-example">{example(r.setting)}</p>
               </fieldset>
             );
           })}
-          <p className="risk-form__hint">Grace is the time allowed for a new position to receive a stop-loss. Allowed product checks every order: any order with another product type is flagged in the order book under Wrong product.</p>
+          <p className="risk-form__hint">SL at is where the stop should sit, measured from the fill price; allowed drift is how far past it a stop may be before it is flagged (60% with 2 of drift accepts 61.5%, flags 65%). Grace is the time allowed for a new position to receive a stop-loss. Allowed product checks every order: any order with another product type is flagged in the order book under Wrong product.</p>
           {msg && <Alert tone={msg.kind === 'success' ? 'success' : 'danger'} title={msg.text} />}
           <div className="form-actions">
             <button type="button" className="btn" onClick={() => {

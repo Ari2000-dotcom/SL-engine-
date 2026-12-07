@@ -51,6 +51,19 @@ pub trait BrokerAdapter: Send + Sync {
     }
     /// Load a session stored from an earlier sign-in, so the next `login` reuses it.
     fn restore_session(&self, _saved: &str) {}
+
+    /// One-minute closes of a contract between two times, as (epoch ms, close), for the day MTM chart.
+    /// Brokers without a historical API return an empty list; the chart then uses recorded points.
+    async fn fetch_candles(&self, _key: &InstrumentKey, _from: chrono::DateTime<chrono::Utc>, _to: chrono::DateTime<chrono::Utc>) -> Result<Vec<(i64, f64)>, BrokerError> {
+        Ok(Vec::new())
+    }
+
+    /// Checks that a restored session still works, without signing in again (no password, no TOTP),
+    /// so a server restart picks up today's token by itself. Ok(false) when there is no session or it
+    /// has ended; the account then waits for a person to press Sign in.
+    async fn resume_session(&self) -> Result<bool, BrokerError> {
+        Ok(false)
+    }
     /// Orders (including GTT stops), trades and positions, already normalized.
     async fn fetch_books(&self) -> Result<Books, BrokerError>;
     async fn fetch_ltp(&self, keys: &[InstrumentKey]) -> Result<HashMap<InstrumentKey, f64>, BrokerError>;

@@ -1,4 +1,4 @@
-import { CheckmarkFilled, Table } from '../icons';
+import { CheckmarkOutline, ListBulleted } from '../desk/ico';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BROKER_NAME, PRODUCT_LABEL, fmtAgo, fmtClock, fmtDuration, fmtInt, fmtPct, fmtPrice, fmtRupee } from '../format';
 import type { Account, ClientOverview, Incident, Leg } from '../types';
@@ -6,7 +6,7 @@ import { initials } from './bookParts';
 import { ConnectionPill, StatusPill, severityOf } from './StatusPill';
 import { ContractLabel } from './Contract';
 
-export function Empty({ title, children, ok, icon: Icon = ok ? CheckmarkFilled : Table }: { title: string; children: React.ReactNode; ok?: boolean; icon?: typeof Table }) {
+export function Empty({ title, children, ok, icon: Icon = ok ? CheckmarkOutline : ListBulleted }: { title: string; children: React.ReactNode; ok?: boolean; icon?: React.ElementType }) {
   return (
     <div className="empty">
       <span className={`empty__icon${ok ? ' empty__icon--ok' : ''}`}><Icon size={24} aria-hidden="true" /></span>

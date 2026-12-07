@@ -167,11 +167,13 @@ export function usePolled<T>(load: (signal: AbortSignal) => Promise<T>, deps: un
   loadRef.current = load;
   const lost = useRef(onAuthLost);
   lost.current = onAuthLost;
+  const lastText = useRef<string>('');
 
   useEffect(() => {
     let stop = false;
     let ctl: AbortController | null = null;
     let timer: number | undefined;
+    lastText.current = '';
     setLoading(true);
     const run = async () => {
       ctl?.abort();
@@ -179,7 +181,12 @@ export function usePolled<T>(load: (signal: AbortSignal) => Promise<T>, deps: un
       try {
         const d = await loadRef.current(ctl.signal);
         if (stop) return;
-        setData(d);
+        // An unchanged reply keeps the same object, so the tables below do not redraw for nothing.
+        const text = JSON.stringify(d);
+        if (text !== lastText.current) {
+          lastText.current = text;
+          setData(d);
+        }
         setError(null);
       } catch (e) {
         if (stop || (e instanceof DOMException && e.name === 'AbortError')) return;
@@ -188,7 +195,8 @@ export function usePolled<T>(load: (signal: AbortSignal) => Promise<T>, deps: un
       } finally {
         if (!stop) setLoading(false);
       }
-      if (!stop) timer = window.setTimeout(run, everyMs);
+      // A hidden tab checks four times less often; the live push still carries the alerts.
+      if (!stop) timer = window.setTimeout(run, document.hidden ? everyMs * 4 : everyMs);
     };
     void run();
     return () => {

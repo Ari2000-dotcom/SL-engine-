@@ -1,0 +1,262 @@
+// =====================================================================================================
+// The simple desk: Accounts and SL check. Loaded last; uses only the theme's tokens (desk-theme.scss),
+// which carry the backtester's palette: #181818 chrome, #1F1F1F surface, #252526 panels, #2B2B2B rules.
+// Type scale (Geist, unchanged): 18 page title, 14 section, 13 body and tables, 12 notes. Nothing below 12.
+// =====================================================================================================
+
+:root {
+  --ok: var(--sl-ok);
+  --bad: var(--sl-none-text);
+  --warn: var(--sl-warn-text);
+  --radius-card: 10px;
+  --radius-ctl: 6px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.head h1 { font-size: 18px; font-weight: 500; letter-spacing: -0.01em; }
+.head p { max-width: 72ch; margin-top: 4px; color: var(--text-2); font-size: 13px; text-wrap: pretty; }
+
+// ---------- One-line verdict: the first thing on the page says whether anything is wrong ----------
+.verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: inset 3px 0 0 var(--tick-ok), inset 0 0 0 1px var(--card-edge);
+  strong { color: var(--text-hi); font-size: 14px; font-weight: 500; }
+  span { color: var(--text-2); font-size: 13px; }
+  &--bad { box-shadow: inset 3px 0 0 var(--tick-bad), inset 0 0 0 1px var(--card-edge); strong { color: var(--bad); } }
+  &__side { margin-left: auto; color: var(--text) !important; }
+}
+
+// ---------- Check marks ----------
+.tick {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  &--ok { color: var(--ok); }
+  &--bad { color: var(--bad); background: var(--sl-none-tag); }
+  &--warn { color: var(--warn); background: var(--sl-warn-tag); }
+  &--wait { color: var(--text-2); }
+  &--none { color: var(--text-3); opacity: 0.7; }
+}
+
+.checkline {
+  display: grid;
+  grid-template-columns: 16px 7.5rem 1fr;
+  align-items: start;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--grid-line);
+  font-size: 13px;
+  &:first-child { border-top: 0; }
+  svg { margin-top: 2px; }
+  &__label { color: var(--text-2); }
+  &__value { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+  &--ok svg { color: var(--ok); }
+  &--bad { svg { color: var(--bad); } .checkline__value { color: var(--bad); } }
+  &--warn { svg { color: var(--warn); } .checkline__value { color: var(--warn); } }
+  &--wait svg { color: var(--text-2); }
+  &--none { svg, .checkline__value { color: var(--text-3); } }
+}
+
+// ---------- Accounts: one card per broker login ----------
+.acct-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.acct {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 16px;
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--card-edge);
+  transition: box-shadow 0.2s var(--ease);
+  &:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+  &--attention { box-shadow: inset 0 0 0 1px var(--sl-none-tag-edge); }
+
+  &__head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  &__broker {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--surface-3);
+    color: var(--text-hi);
+    font-size: 14px;
+    font-weight: 600;
+    &--angel { background: #3a2a14; color: #f0b45a; }
+    &--kotak { background: #3a1820; color: #f08a9a; }
+    &--zerodha { background: #142a3a; color: #7ab8f0; }
+  }
+  &__who {
+    flex: 1;
+    min-width: 0;
+    h3 { overflow: hidden; color: var(--text-hi); font-size: 14px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+    small { color: var(--text-2); font-size: 12px; }
+  }
+  &__state {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    &--ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+    &--bad { color: var(--bad); background: var(--sl-none-tag); }
+    &--warn { color: var(--warn); background: var(--sl-warn-tag); }
+  }
+  &__checks { margin: 0; padding: 0; list-style: none; }
+
+  &__funds {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 16px;
+    margin-top: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--grid-line);
+    small { display: block; color: var(--text-2); font-size: 12px; }
+    b { color: var(--text-hi); font-family: var(--mono); font-size: 15px; font-weight: 500; }
+  }
+  &__bar {
+    grid-column: 1 / -1;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--surface-3);
+    span { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width 0.4s var(--ease); }
+  }
+  &__share { grid-column: 1 / -1; color: var(--text-2); font-size: 12px; }
+
+  &__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-top: auto;
+    padding-top: 12px;
+    small { flex: 1 1 12rem; color: var(--text-2); font-size: 12px; }
+  }
+}
+
+// ---------- SL check ----------
+.checkbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+  &__select {
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-ctl);
+    background: var(--well);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    transition: border-color 0.15s var(--ease);
+    &:hover { border-color: var(--text-3); }
+    &:focus-visible { outline: none; border-color: var(--focus-edge); }
+  }
+  &__legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    color: var(--text-2);
+    font-size: 12px;
+    .tick { width: 18px; height: 18px; margin-left: 8px; }
+  }
+}
+
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-ctl);
+  background: var(--well);
+  &__btn {
+    height: 26px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s var(--ease), color 0.15s var(--ease);
+    &:hover { color: var(--text-hi); }
+    &:active { transform: translateY(1px); }
+    &[aria-checked='true'] { background: var(--surface-3); color: var(--text-hi); }
+    &:focus-visible { outline: 1px solid var(--focus-edge); outline-offset: -1px; }
+  }
+}
+
+.check-group {
+  margin-bottom: 14px;
+  .core__head h2 { font-size: 14px; font-weight: 500; }
+  &__sub { margin-left: 6px; color: var(--text-2); font-size: 12px; font-weight: 400; }
+  &__bad { color: var(--bad); font-size: 13px; }
+  &__ok { color: var(--ok); font-size: 13px; }
+}
+
+.check-table {
+  font-size: 13px;
+  th { font-size: 12px; font-weight: 500; white-space: nowrap; }
+  th.c, td.c { width: 3.6rem; text-align: center; }
+  td { vertical-align: middle; }
+  tbody tr { cursor: pointer; }
+  &__prod {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--surface-3);
+    color: var(--text-2);
+    font-size: 11px;
+    line-height: 17px;
+    vertical-align: 1px;
+  }
+  &__note { display: block; color: var(--bad); font-size: 12px; }
+  &__note--quiet { color: var(--text-3); }
+  &__status { min-width: 14rem; }
+  &__why {
+    display: block;
+    max-width: 34rem;
+    margin-top: 3px;
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: normal;
+    text-wrap: pretty;
+  }
+  .side-sell { color: var(--sell); }
+  .side-buy { color: var(--buy); }
+}
+
+@media (max-width: 760px) {
+  .acct-grid { grid-template-columns: 1fr; }
+  .checkbar__legend { display: none; }
+  .verdict__side { margin-left: 0; }
+}

@@ -113,6 +113,9 @@ async function getJson<T>(token: string, url: string, signal?: AbortSignal): Pro
 export const fetchBook = (token: string, accountId: string, signal?: AbortSignal) =>
   getJson<BookView>(token, `/api/accounts/${encodeURIComponent(accountId)}/book`, signal);
 
+export const fetchMtm = (token: string, signal?: AbortSignal) =>
+  getJson<{ accounts: Record<string, [number, number][]>; source?: Record<string, string> }>(token, '/api/mtm', signal);
+
 export interface LegFilter {
   severity: string;
   client_id: string;

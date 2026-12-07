@@ -10,7 +10,7 @@ const SEVERITY: Record<LegStatus, Severity> = {
   SL_CANCELLED: 'RED',
   WRONG_SIDE: 'RED',
   PARTIAL_SL: 'AMBER',
-  OVER_COVERED: 'AMBER',
+  OVER_COVERED: 'RED',
   TOO_FAR: 'AMBER',
   UNVERIFIED: 'AMBER',
   STALE_DATA: 'GREY',

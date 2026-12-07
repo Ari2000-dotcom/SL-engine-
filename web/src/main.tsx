@@ -7,6 +7,9 @@ import './styles.scss';
 import './arc-bridge.scss';
 import './terminal.scss';
 import './desk-theme.scss';
+import './simple.scss';
+import './desk.scss';
+import './flat.scss';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

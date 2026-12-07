@@ -205,6 +205,54 @@ pub struct Position {
     pub overnight_qty: i64,
     pub ltp: Option<f64>,
     pub multiplier: f64,
+    /// Day totals including carry forward, as the broker reports them. Zero when a broker does not send them.
+    #[serde(default)]
+    pub buy_qty: i64,
+    #[serde(default)]
+    pub sell_qty: i64,
+    /// Rupee value of all buys and all sells (price × quantity × multiplier).
+    #[serde(default)]
+    pub buy_value: f64,
+    #[serde(default)]
+    pub sell_value: f64,
+    /// Value of the quantity carried in from the last session, buy side and sell side, at the carry price.
+    #[serde(default)]
+    pub cf_buy_value: f64,
+    #[serde(default)]
+    pub cf_sell_value: f64,
+}
+
+impl Position {
+    fn mult(&self) -> f64 {
+        if self.multiplier.is_finite() && self.multiplier != 0.0 { self.multiplier.abs() } else { 1.0 }
+    }
+
+    /// Profit and loss of the position in rupees: what is booked plus the open quantity marked at the
+    /// last price. None while an open position has no price, so a missing quote never reads as zero.
+    pub fn pnl(&self) -> Option<f64> {
+        let open = if self.net_qty == 0 {
+            0.0
+        } else {
+            let ltp = self.ltp.filter(|l| l.is_finite() && *l > 0.0)?;
+            if self.buy_value == 0.0 && self.sell_value == 0.0 {
+                // The broker sent no day values: fall back to the average.
+                return Some((ltp - self.avg_price) * self.net_qty as f64 * self.mult());
+            }
+            ltp * self.net_qty as f64 * self.mult()
+        };
+        Some(self.sell_value - self.buy_value + open)
+    }
+
+    /// Booked profit: the closed part of the day's trading, at the broker's averages.
+    pub fn realised(&self) -> f64 {
+        let closed = self.buy_qty.min(self.sell_qty) as f64;
+        if closed == 0.0 || self.buy_qty == 0 || self.sell_qty == 0 {
+            return 0.0;
+        }
+        let buy_avg = self.buy_value / self.buy_qty as f64;
+        let sell_avg = self.sell_value / self.sell_qty as f64;
+        (sell_avg - buy_avg) * closed
+    }
 }
 
 /// Trading funds as the broker reports them, in rupees.

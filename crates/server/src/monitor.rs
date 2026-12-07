@@ -145,8 +145,79 @@ async fn apply_orders(state: &AppState, account_id: &str, orders: Vec<Order>) {
     let _ = state.notify.send(());
 }
 
+/// Keeps today's one-minute candles for every contract the account has touched, for the MTM chart.
+/// Each minute it asks only for the minutes it does not have, one contract at a time, well inside
+/// the historical API's rate limit. A refusal (no historical access) is shown and retried slowly.
+fn spawn_candles(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, ctl: Arc<Control>) {
+    tokio::spawn(async move {
+        let id = info.account_id.clone();
+        loop {
+            if ctl.stopped() {
+                return;
+            }
+            let now = Utc::now();
+            let (open, close) = crate::state::session_bounds(now);
+            let to_ms = now.timestamp_millis().min(close);
+            let mut pause = Duration::from_secs(60);
+            let wanted: Vec<(InstrumentKey, i64)> = {
+                let mut inner = state.inner.write().await;
+                let ok = inner.health.iter().any(|h| h.info.account_id == id && h.status == crate::state::HealthStatus::Ok);
+                // A new trading day starts with no candles.
+                let stale_day = inner.candles.get(&id).is_some_and(|c| c.values().flatten().any(|(t, _)| *t < open));
+                if stale_day {
+                    inner.candles.remove(&id);
+                }
+                match inner.snapshots.get(&id) {
+                    Some(snap) if ok && to_ms > open => {
+                        let have = inner.candles.get(&id);
+                        let mut keys: Vec<(InstrumentKey, i64)> = snap
+                            .positions
+                            .iter()
+                            .map(|p| {
+                                let last = have.and_then(|c| c.get(&(p.exchange, p.symbol.clone()))).and_then(|v| v.last()).map(|(t, _)| *t + 60_000);
+                                (InstrumentKey { exchange: p.exchange, symbol: p.symbol.clone() }, last.unwrap_or(open))
+                            })
+                            .filter(|(_, from)| *from < to_ms)
+                            .collect();
+                        keys.sort_by(|a, b| a.0.symbol.cmp(&b.0.symbol));
+                        keys.dedup_by(|a, b| a.0 == b.0);
+                        keys
+                    }
+                    _ => Vec::new(),
+                }
+            };
+            for (key, from) in wanted {
+                if ctl.stopped() {
+                    return;
+                }
+                let from_t = chrono::DateTime::<Utc>::from_timestamp_millis(from).unwrap_or(now);
+                let to_t = chrono::DateTime::<Utc>::from_timestamp_millis(to_ms).unwrap_or(now);
+                match limited(adapter.fetch_candles(&key, from_t, to_t)).await {
+                    Ok(rows) => {
+                        let mut inner = state.inner.write().await;
+                        inner.candles_error.remove(&id);
+                        let series = inner.candles.entry(id.clone()).or_default().entry((key.exchange, key.symbol.clone())).or_default();
+                        let last = series.last().map(|(t, _)| *t).unwrap_or(i64::MIN);
+                        series.extend(rows.into_iter().filter(|(t, _)| *t > last && *t >= open));
+                    }
+                    Err(e) => {
+                        tracing::warn!(account = %id, error = %e, "candle read failed");
+                        state.inner.write().await.candles_error.insert(id.clone(), format!("Historical prices unavailable: {e}"));
+                        pause = Duration::from_secs(600);
+                        break;
+                    }
+                }
+                // About two requests a second: inside SmartAPI's historical limit with room to spare.
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            tokio::time::sleep(pause).await;
+        }
+    });
+}
+
 pub fn spawn_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, poll: Duration, ctl: Arc<Control>) {
     spawn_stream(state.clone(), info.clone(), adapter.clone(), ctl.clone());
+    spawn_candles(state.clone(), info.clone(), adapter.clone(), ctl.clone());
     tokio::spawn(async move {
         // Supervisor: if the worker ever panics, say so on the dashboard and start it again.
         loop {
@@ -169,6 +240,16 @@ pub fn spawn_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn B
 async fn run_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn BrokerAdapter>, poll: Duration, ctl: Arc<Control>) {
     let mut logged_in = false;
     let mut last_read: Option<Instant> = None;
+    // Today's saved token is tried once on start, so a restart does not ask for Sign in again.
+    // Only the token is checked: no password or TOTP is sent, so this cannot lock the account.
+    match limited(adapter.resume_session()).await {
+        Ok(true) => {
+            logged_in = true;
+            tracing::info!(account = %info.account_id, "reused today's saved session");
+        }
+        Ok(false) => {}
+        Err(e) => tracing::warn!(account = %info.account_id, error = %e, "saved session check failed"),
+    }
     loop {
         if ctl.stopped() {
             return;
@@ -238,6 +319,9 @@ async fn run_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn B
                     }
                 };
                 let now = Utc::now();
+                let open: Vec<_> = books.positions.iter().filter(|p| p.net_qty != 0).collect();
+                let prices_total = open.len() as u32;
+                let prices_live = open.iter().filter(|p| p.ltp.is_some_and(|l| l.is_finite() && l > 0.0)).count() as u32;
                 let snap = Snapshot {
                     account_id: info.account_id.clone(),
                     client_id: info.client_id.clone(),
@@ -259,6 +343,9 @@ async fn run_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn B
                     h.last_error = None;
                     h.latency_ms = Some(latency);
                     h.polls += 1;
+                    h.order_stream = adapter.has_order_stream().then(|| ctl.stream_up.load(Ordering::Relaxed));
+                    h.prices_live = prices_live;
+                    h.prices_total = prices_total;
                     if let Some(f) = funds {
                         h.funds = Some(f);
                         h.funds_at = Some(now);

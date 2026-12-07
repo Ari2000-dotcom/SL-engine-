@@ -47,6 +47,26 @@ pub struct AccountHealth {
     /// Margin available and in use, read with every poll. Kept from the last good read if one fails.
     pub funds: Option<Funds>,
     pub funds_at: Option<DateTime<Utc>>,
+    /// The broker's order websocket: None when the broker has none, else whether it is connected now.
+    #[serde(default)]
+    pub order_stream: Option<bool>,
+    /// Open positions that have a live price, out of all open positions, at the last read.
+    #[serde(default)]
+    pub prices_live: u32,
+    #[serde(default)]
+    pub prices_total: u32,
+    /// Day profit and loss of every position, booked plus open marked at the last price. None until read.
+    #[serde(default)]
+    pub mtm: Option<f64>,
+    /// The booked part of `mtm`.
+    #[serde(default)]
+    pub realised: Option<f64>,
+    /// Open positions without a live price: `mtm` leaves them out.
+    #[serde(default)]
+    pub mtm_partial: bool,
+    /// Early warnings on the whole account (margin, rejections, stuck or duplicate orders).
+    #[serde(default)]
+    pub alerts: Vec<sl_core::watch::DeskAlert>,
 }
 
 #[derive(Debug, Default)]
@@ -57,7 +77,25 @@ pub struct Inner {
     pub legs: HashMap<String, Vec<LegEval>>,
     pub incidents: IncidentBook,
     pub risk: RiskBook,
+    /// Day MTM per account as (epoch ms, rupees), for the day chart. Kept in memory for the trading day.
+    pub mtm_history: HashMap<String, Vec<(i64, f64)>>,
+    pub mtm_day: Option<chrono::NaiveDate>,
+    /// One-minute closes per account and contract for today, from the broker's historical API.
+    pub candles: HashMap<String, HashMap<(Exchange, String), sl_core::mtm::Candles>>,
+    /// Why candles could not be read for an account (for example, the API key lacks historical access).
+    pub candles_error: HashMap<String, String>,
 }
+
+/// Today's session in epoch ms: 09:15 to 15:30 IST.
+pub fn session_bounds(now: DateTime<Utc>) -> (i64, i64) {
+    let day = (now + Duration::minutes(330)).date_naive();
+    let at = |h: u32, m: u32| day.and_hms_opt(h, m, 0).expect("valid time").and_utc().timestamp_millis() - 330 * 60_000;
+    (at(9, 15), at(15, 30))
+}
+
+/// One point at most this often per account, and never more than this many in a day.
+const MTM_EVERY_MS: i64 = 15_000;
+const MTM_MAX_POINTS: usize = 4_000;
 
 pub struct AppState {
     pub inner: RwLock<Inner>,
@@ -86,6 +124,13 @@ impl AppState {
                 polls: 0,
                 funds: None,
                 funds_at: None,
+                order_stream: None,
+                prices_live: 0,
+                prices_total: 0,
+                mtm: None,
+                realised: None,
+                mtm_partial: false,
+                alerts: Vec::new(),
             })
             .collect();
         let (notify, _) = broadcast::channel(16);
@@ -108,13 +153,82 @@ impl Inner {
         let Some(snap) = self.snapshots.get(account_id) else { return false };
         let fresh = snap.healthy && now - snap.fetched_at <= Duration::seconds(STALE_AFTER_SECS);
         let legs = evaluate(snap, &self.risk, now);
+        let funds = self.health.iter().find(|h| h.info.account_id == account_id).and_then(|h| h.funds);
+        let alerts = sl_core::watch::account_alerts(snap, funds, now);
+        let pnls: Vec<Option<f64>> = snap.positions.iter().map(|p| p.pnl()).collect();
+        let mtm: f64 = pnls.iter().flatten().sum();
+        let realised: f64 = snap.positions.iter().map(|p| p.realised()).sum();
+        let partial = pnls.iter().any(|p| p.is_none());
+        let healthy = snap.healthy;
+        self.record_mtm(account_id, mtm, healthy, now);
+        let mut alerts_changed = false;
+        if let Some(h) = self.health.iter_mut().find(|h| h.info.account_id == account_id) {
+            alerts_changed = h.alerts != alerts || h.mtm.map(|m| (m - mtm).abs() >= 1.0).unwrap_or(true);
+            h.alerts = alerts;
+            h.mtm = Some(mtm);
+            h.realised = Some(realised);
+            h.mtm_partial = partial;
+        }
         let mut changed = !self.incidents.update_if(fresh, account_id, &legs, now).is_empty();
         let key = |l: &LegEval| (l.leg_key.clone(), l.status, l.ltp.map(|x| (x * 100.0) as i64), l.sl_qty);
         let old: Vec<_> = self.legs.get(account_id).map(|v| v.iter().map(key).collect()).unwrap_or_default();
         let new: Vec<_> = legs.iter().map(key).collect();
-        changed |= old != new;
+        changed |= old != new || alerts_changed;
         self.legs.insert(account_id.to_string(), legs);
         changed
+    }
+
+    /// Adds one MTM point for the day chart; starts a new day at midnight IST.
+    fn record_mtm(&mut self, account_id: &str, mtm: f64, healthy: bool, now: DateTime<Utc>) {
+        let day = (now + Duration::minutes(330)).date_naive();
+        if self.mtm_day != Some(day) {
+            self.mtm_history.clear();
+            self.mtm_day = Some(day);
+        }
+        if !healthy || !mtm.is_finite() {
+            return;
+        }
+        let ms = now.timestamp_millis();
+        let series = self.mtm_history.entry(account_id.to_string()).or_default();
+        if series.last().is_some_and(|(t, _)| ms - t < MTM_EVERY_MS) {
+            // Keep the newest value in the last slot so the chart ends at the live figure.
+            if let Some(last) = series.last_mut() {
+                last.1 = mtm;
+            }
+            return;
+        }
+        if series.len() >= MTM_MAX_POINTS {
+            series.remove(0);
+        }
+        series.push((ms, mtm));
+    }
+
+    /// The day's MTM series of every account the caller may see. Where the broker's one-minute candles
+    /// are in, the day is replayed from the trade book minute by minute; otherwise the points the desk
+    /// recorded while it was running are used. The second map says which, per account.
+    pub fn mtm_view(&self, role: Role, client: Option<&str>, now: DateTime<Utc>) -> (HashMap<String, Vec<(i64, f64)>>, HashMap<String, String>) {
+        let (open, close) = session_bounds(now);
+        let to = now.timestamp_millis().min(close);
+        let mut series = HashMap::new();
+        let mut source = HashMap::new();
+        for h in self.health.iter().filter(|h| Self::can_see(role, client, &h.info.client_id)) {
+            let id = &h.info.account_id;
+            let candles = self.candles.get(id).filter(|c| !c.is_empty());
+            match (candles, self.snapshots.get(id)) {
+                (Some(c), Some(snap)) if to >= open => {
+                    series.insert(id.clone(), sl_core::mtm::mtm_curve(&snap.positions, &snap.trades, c, open, to));
+                    source.insert(id.clone(), "candles".to_string());
+                }
+                _ => {
+                    if let Some(v) = self.mtm_history.get(id) {
+                        series.insert(id.clone(), v.clone());
+                    }
+                    let why = self.candles_error.get(id).cloned().unwrap_or_else(|| "recorded".to_string());
+                    source.insert(id.clone(), why);
+                }
+            }
+        }
+        (series, source)
     }
 
     pub fn reevaluate_all(&mut self, now: DateTime<Utc>) -> bool {
@@ -170,6 +284,16 @@ pub struct BookView {
     pub trades: Vec<sl_core::Trade>,
     /// Order ids whose product type breaks the risk settings (e.g. MIS where only carry forward is allowed).
     pub wrong_product: Vec<String>,
+    /// Every position of the day, open and closed, with its P&L.
+    pub positions: Vec<PositionRow>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PositionRow {
+    #[serde(flatten)]
+    pub position: Position,
+    pub pnl: Option<f64>,
+    pub realised: f64,
 }
 
 const MAX_BOOK_ROWS: usize = 300;
@@ -336,7 +460,11 @@ impl Inner {
             .filter(|o| !self.risk.resolve(owner, Segment::infer(o.exchange, &o.symbol)).allows(o.product))
             .map(|o| o.broker_order_id.clone())
             .collect();
-        Some(BookView { account_id: account_id.to_string(), legs, orders, trades, wrong_product })
+        let mut positions: Vec<PositionRow> = snap
+            .map(|s| s.positions.iter().map(|p| PositionRow { position: p.clone(), pnl: p.pnl(), realised: p.realised() }).collect())
+            .unwrap_or_default();
+        positions.sort_by(|a, b| (a.position.net_qty == 0).cmp(&(b.position.net_qty == 0)).then(a.position.symbol.cmp(&b.position.symbol)));
+        Some(BookView { account_id: account_id.to_string(), legs, orders, trades, wrong_product, positions })
     }
 
     /// Filtered, sorted, paged legs for the all-legs table.

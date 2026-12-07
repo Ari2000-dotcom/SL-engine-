@@ -24,6 +24,7 @@ const ORDER_BOOK_PATH: &str = "/rest/secure/angelbroking/order/v1/getOrderBook";
 const TRADE_BOOK_PATH: &str = "/rest/secure/angelbroking/order/v1/getTradeBook";
 const QUOTE_PATH: &str = "/rest/secure/angelbroking/market/v1/quote/";
 const RMS_PATH: &str = "/rest/secure/angelbroking/user/v1/getRMS";
+const CANDLE_PATH: &str = "/rest/secure/angelbroking/historical/v1/getCandleData";
 
 /// SmartAPI answers an expired session with HTTP 200 and `status: false`, so these codes are what tells
 /// "the session is over" apart from an ordinary refusal.
@@ -183,6 +184,30 @@ impl BrokerAdapter for AngelBroker {
         *self.feed_token.write().unwrap() = text(&data, "feedToken");
         *self.jwt.write().unwrap() = jwt;
         Ok(())
+    }
+
+    async fn fetch_candles(&self, key: &InstrumentKey, from: chrono::DateTime<Utc>, to: chrono::DateTime<Utc>) -> Result<Vec<(i64, f64)>, BrokerError> {
+        // The symbol token comes from the positions book; a contract never held today has none.
+        let Some((exchange, token)) = self.tokens.lock().unwrap().get(key).cloned() else { return Ok(Vec::new()) };
+        let fmt = |t: chrono::DateTime<Utc>| t.with_timezone(&ist()).format("%Y-%m-%d %H:%M").to_string();
+        let body = json!({ "exchange": exchange, "symboltoken": token, "interval": "ONE_MINUTE", "fromdate": fmt(from), "todate": fmt(to) });
+        let data = self.call(reqwest::Method::POST, CANDLE_PATH, true, Some(body)).await?;
+        Ok(angel::parse_candles(&data))
+    }
+
+    async fn resume_session(&self) -> Result<bool, BrokerError> {
+        if self.jwt.read().unwrap().is_empty() {
+            return Ok(false);
+        }
+        match self.call(reqwest::Method::GET, RMS_PATH, true, None).await {
+            Ok(_) => Ok(true),
+            Err(BrokerError::SessionExpired) | Err(BrokerError::Auth(_)) => {
+                *self.jwt.write().unwrap() = String::new();
+                *self.feed_token.write().unwrap() = String::new();
+                Ok(false)
+            }
+            Err(other) => Err(other),
+        }
     }
 
     fn saved_session(&self) -> Option<String> {

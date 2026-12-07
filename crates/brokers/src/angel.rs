@@ -147,9 +147,31 @@ pub fn parse_positions(data: &Value) -> Vec<Position> {
                 overnight_qty: i64_of(p, "cfbuyqty") - i64_of(p, "cfsellqty"),
                 ltp: None, // not in getPosition; filled from the quote API
                 multiplier: opt_f64(p, "multiplier").filter(|m| *m > 0.0).unwrap_or(1.0),
+                buy_qty: i64_of(p, "buyqty"),
+                sell_qty: i64_of(p, "sellqty"),
+                buy_value: first_opt_f64(p, &["totalbuyvalue", "buyamount"]).unwrap_or(0.0),
+                sell_value: first_opt_f64(p, &["totalsellvalue", "sellamount"]).unwrap_or(0.0),
+                cf_buy_value: f64_of(p, "cfbuyamount"),
+                cf_sell_value: f64_of(p, "cfsellamount"),
             })
         })
         .collect()
+}
+
+/// POST historical/v1/getCandleData: data is [[time, open, high, low, close, volume], ...] with the time
+/// as "2026-12-07T09:15:00+05:30". Returns (epoch ms, close).
+pub fn parse_candles(data: &Value) -> Vec<(i64, f64)> {
+    data.as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|r| {
+                    let t = chrono::DateTime::parse_from_rfc3339(r.get(0)?.as_str()?).ok()?;
+                    let close = r.get(4)?.as_f64()?;
+                    Some((t.timestamp_millis(), close))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// POST market/v1/quote response: data.fetched[] with tradingSymbol and ltp.
@@ -209,6 +231,8 @@ mod tests {
         }]);
         let p = parse_positions(&data);
         assert_eq!(p[0].net_qty, -75);
+        let c = parse_candles(&json!([["2026-12-07T09:15:00+05:30", 100.0, 101.0, 99.0, 100.5, 1200], ["bad"]]));
+        assert_eq!(c, vec![(1_796_615_100_000, 100.5)]);
         assert_eq!(p[0].avg_price, 101.25);
         assert!(p[0].ltp.is_none());
     }
