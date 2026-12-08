@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fetchBook } from '../api';
-import { KIND_LABEL, OPEN_STATES, STATE_LABEL } from '../components/bookParts';
+import { KIND_LABEL, OPEN_STATES, STATE_LABEL, fillPrices, isMarketOrder } from '../components/bookParts';
 import { BROKER_NAME, PRODUCT_LABEL, fmtClock, fmtDuration, fmtInt, fmtPrice, fmtRupee } from '../format';
 import { usePolled } from '../hooks';
 import { buildFlow } from './Flow';
@@ -93,6 +93,27 @@ function MarginReadout({ accounts, account }: { accounts: Account[]; account: st
 
 const OptTag = ({ kind }: { kind: string | null }) => (kind ? <i className={`ct-type ct-type--${kind.toLowerCase()}`}>{kind}</i> : null);
 
+/**
+ * Price column. A market order has no price of its own, so it shows the MKT tag and, once it has filled,
+ * the average price it executed at (from the trade book). Limit and stop orders show their own price.
+ */
+function PriceCell({ o }: { o: Row }) {
+  if (!isMarketOrder(o)) return <>{fmtPrice(o.price)}</>;
+  return (
+    <span className="ob-mktpx">
+      <span className="ob-mktpx__tag">MKT</span>
+      {o.fill != null ? <span className="ob-mktpx__px">{fmtPrice(o.fill)}</span> : o.filled_qty > 0 ? <span className="ob-mktpx__wait">…</span> : null}
+    </span>
+  );
+}
+const priceTitle = (o: Row): string | undefined =>
+  o.fill != null
+    ? `${isMarketOrder(o) ? 'Market order, executed' : 'Executed'} at an average of ${fmtPrice(o.fill)} for ${fmtInt(o.filled_qty)} qty`
+    : isMarketOrder(o) && o.filled_qty > 0 ? 'Filled; the execution price arrives with the next trade-book read' : undefined;
+/** Order value: limit price × quantity, or for a market order the traded quantity × its executed price. */
+const orderValue = (o: Row): string =>
+  isMarketOrder(o) ? (o.fill != null ? fmtRupee(o.filled_qty * o.fill) : '–') : fmtRupee(o.qty * o.price);
+
 const COLS: Col[] = [
   { key: 'time', label: 'Time', cell: (o) => fmtClock(o.order_ts), cls: () => 'ob-time' },
   { key: 'orderNo', label: 'Order no.', cell: (o) => o.broker_order_id, cls: () => 'mono' },
@@ -113,9 +134,10 @@ const COLS: Col[] = [
   { key: 'qty', label: 'Qty', num: true, cell: (o) => fmtInt(o.qty), cls: () => 'num ob-qty' },
   { key: 'traded', label: 'Traded', num: true, cell: (o) => fmtInt(o.filled_qty), cls: (o) => (o.filled_qty > 0 ? 'num ob-fill' : 'num ob-zero') },
   { key: 'pending', label: 'Pend.', num: true, cell: (o) => fmtInt(o.pending_qty), cls: (o) => (o.pending_qty > 0 ? 'num ob-pend' : 'num ob-zero') },
-  { key: 'price', label: 'Price', num: true, cell: (o) => (o.price ? fmtPrice(o.price) : 'MKT'), cls: (o) => (o.price ? 'num ob-px' : 'num ob-mkt') },
+  { key: 'price', label: 'Price', num: true, cell: (o) => <PriceCell o={o} />, cls: (o) => (isMarketOrder(o) ? 'num ob-mkt' : 'num ob-px'), title: priceTitle },
   { key: 'trigger', label: 'Trigger', num: true, cell: (o) => (o.trigger_price != null ? fmtPrice(o.trigger_price) : '–'), cls: (o) => (o.trigger_price != null ? 'num ob-trig' : 'num ob-zero') },
-  { key: 'value', label: 'Value', num: true, cell: (o) => fmtRupee(o.qty * o.price), cls: () => 'num ob-val' },
+  { key: 'value', label: 'Value', num: true, cell: orderValue, cls: () => 'num ob-val' },
+  { key: 'avg', label: 'Avg. traded', num: true, cell: (o) => (o.fill != null ? fmtPrice(o.fill) : '–'), cls: (o) => (o.fill != null ? 'num ob-px' : 'num ob-zero') },
   { key: 'status', label: 'Status', cell: (o) => <span className={`ob-state ob-state--${statusOf(o)}`}>{STATE_LABEL[o.state] ?? o.status_raw}</span> },
   { key: 'slIn', label: 'SL in', num: true, cell: (o) => (o.slGap !== null ? fmtDuration(o.slGap) : o.hasStop ? 'in' : '–'), cls: () => 'num ob-dim' },
   { key: 'remark', label: 'Remark', cell: (o) => o.reject_reason ?? (OPEN_STATES.has(o.state) ? o.status_raw : ''), cls: () => 'ob-remark', title: (o) => o.reject_reason ?? o.status_raw },
@@ -135,7 +157,7 @@ const PRESETS: Record<string, { label: string; keys: string[] }> = {
 // v3: strike and CE/PE share one column in the desk layout.
 const COLS_KEY = 'slg.ob.cols.v3';
 
-type Row = Order & { account: Account; cname: string; slGap: number | null; hasStop: boolean; sl: Sl; c: Contract; badProd: boolean };
+type Row = Order & { account: Account; cname: string; slGap: number | null; hasStop: boolean; sl: Sl; c: Contract; badProd: boolean; fill: number | null };
 type TradeRow = Trade & { account: Account; cname: string; c: Contract };
 
 const statusOf = (o: Order): Exclude<Status, 'all' | 'nosl' | 'badprod'> =>
@@ -248,6 +270,7 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
         // Positions still open, by instrument and the side that opened them.
         const open = new Set(b.legs.filter((l) => l.net_qty !== 0).map((l) => `${l.exchange}|${l.symbol}|${l.product}|${l.net_qty > 0 ? 'BUY' : 'SELL'}`));
         const wrong = new Set(b.wrong_product ?? []);
+        const fills = fillPrices(b.trades);
         for (const o of b.orders) {
           const f = flow.get(o.broker_order_id);
           const isOpen = open.has(`${o.exchange}|${o.symbol}|${o.product}|${o.side}`);
@@ -259,7 +282,7 @@ export function OrderBook({ view, token, onAuthLost }: Props) {
               : stop
                 ? stop.state === 'COMPLETE' ? 'hit' : 'placed'
                 : isOpen ? 'missing' : 'closed';
-          orders.push({ ...o, account: a, slGap: f?.stop && f.gapSecs !== null && f.gapSecs >= 0 ? f.gapSecs : null, hasStop: !!f?.stop, sl, c: parseContract(o.symbol, a.broker), cname: names.get(a.client_id) ?? a.client_id, badProd: wrong.has(o.broker_order_id) });
+          orders.push({ ...o, account: a, slGap: f?.stop && f.gapSecs !== null && f.gapSecs >= 0 ? f.gapSecs : null, hasStop: !!f?.stop, sl, c: parseContract(o.symbol, a.broker), cname: names.get(a.client_id) ?? a.client_id, badProd: wrong.has(o.broker_order_id), fill: fills.get(o.broker_order_id) ?? null });
         }
         for (const t of b.trades) trades.push({ ...t, account: a, c: parseContract(t.symbol, a.broker), cname: names.get(a.client_id) ?? a.client_id });
       }

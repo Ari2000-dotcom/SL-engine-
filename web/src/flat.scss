@@ -333,9 +333,15 @@
 // ---------- Broker-book details (Kite) ----------
 .grid-t {
   th.w-oprod { width: 64px; }
-  th.w-oprice { width: 96px; }
+  th.w-oprice { width: 124px; }
   th.w-oqty { width: 96px; }
   .trg { margin-right: 4px; color: var(--text-3); font-family: var(--sans); font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; }
+  // Market order: an outlined MKT tag, then the average price it executed at.
+  .mktpx { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+  .mktpx__tag { font-family: var(--sans); font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; color: var(--text-3);
+    border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; line-height: 14px; }
+  .mktpx__px { color: var(--text-hi, inherit); font-weight: 600; }
+  .is-done .mktpx__px { font-weight: 500; }
 }
 @container (max-width: 640px) { .grid-t .oprod { display: none; } }
 .grid-t--book .ptag {

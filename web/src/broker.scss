@@ -1,0 +1,355 @@
+// =====================================================================================================
+// Broker-terminal components: product, side and status tags, filter button groups, order-book tabs.
+//
+// Loaded last, and the one place these components are styled. The earlier sheets restyled them several
+// times over (grey, blue and brown filter pills, three tag palettes); this sheet replaces all of that
+// with one look taken from the terminals dealers already read every day (Kite, NEST, ODIN):
+//   - tags are small square uppercase labels, a tinted fill with coloured text, one colour per meaning;
+//   - BUY is blue, SELL is orange-red, never green/red, which belong to profit and loss;
+//   - choices are buttons you can see, not dropdowns in disguise.
+// =====================================================================================================
+
+:root,
+:root[data-theme='dark'] {
+  --bk-buy: #4d9bf0;
+  --bk-sell: #f2693d;
+  --bk-nrml: #a78bfa;
+  --bk-mis: #f0a43a;
+  --bk-cnc: #4d9bf0;
+  --bk-mtf: #2fb3a6;
+  --bk-done: #3fb68b;
+  --bk-open: #4d9bf0;
+  --bk-trig: #e0b43a;
+  --bk-rej: #f0605f;
+  --bk-dead: #8a8f98;
+  --bk-tint: 15%;
+  --bk-seg-bg: #232427;
+  --bk-seg-edge: #3a3c41;
+  --bk-seg-hover: #2c2d31;
+  --bk-seg-on: #303237;
+  --bk-seg-on-ink: #c9ccd1;
+  // Strong text, kept off pure white so it reads without glaring.
+  --bk-ink: #c9ccd1;
+  --bk-seg-on-edge: #5b5e66;
+  --bk-tab-rule: #4d9bf0;
+}
+:root[data-theme='light'] {
+  --bk-buy: #1f6fd1;
+  --bk-sell: #d2491c;
+  --bk-nrml: #7148d6;
+  --bk-mis: #b86e00;
+  --bk-cnc: #1f6fd1;
+  --bk-mtf: #11857a;
+  --bk-done: #13804f;
+  --bk-open: #1f6fd1;
+  --bk-trig: #a06a00;
+  --bk-rej: #c9302c;
+  --bk-dead: #6b7280;
+  --bk-tint: 11%;
+  --bk-seg-bg: #ffffff;
+  --bk-seg-edge: #cfd4db;
+  --bk-seg-hover: #f2f4f7;
+  --bk-seg-on: #e3edfb;
+  --bk-seg-on-ink: #0f3f7a;
+  --bk-ink: #2a313b;
+  --bk-seg-on-edge: #8db3e8;
+  --bk-tab-rule: #1f6fd1;
+}
+
+// ---------- Tags: one shape for product, side and status ----------
+%bk-tag {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  height: 18px !important;
+  min-width: 0 !important;
+  padding: 0 6px !important;
+  border: 0 !important;
+  border-radius: 2px !important;
+  font-family: var(--sans, 'Geist', system-ui, sans-serif) !important;
+  font-size: 10.5px !important;
+  font-weight: 500 !important;
+  line-height: 18px !important;
+  letter-spacing: 0.05em !important;
+  text-transform: uppercase !important;
+  white-space: nowrap;
+  vertical-align: middle;
+  box-shadow: none !important;
+}
+@mixin bk-tone($c) {
+  color: var(#{$c}) !important;
+  background: color-mix(in srgb, var(#{$c}) var(--bk-tint), transparent) !important;
+}
+
+// Product: NRML violet, MIS amber, CNC blue, MTF teal.
+.ptag {
+  @extend %bk-tag;
+  @include bk-tone(--bk-dead);
+  &--carryforward { @include bk-tone(--bk-nrml); }
+  &--intraday { @include bk-tone(--bk-mis); }
+  &--delivery { @include bk-tone(--bk-cnc); }
+  &--mtf { @include bk-tone(--bk-mtf); }
+}
+.grid-t--book .ptag { padding: 0 6px !important; }
+
+// Side: BUY blue, SELL orange-red, fixed width so the column lines up.
+.bs {
+  @extend %bk-tag;
+  min-width: 38px !important;
+  &--buy { @include bk-tone(--bk-buy); }
+  &--sell { @include bk-tone(--bk-sell); }
+}
+.panel .grid-t--orders .bs { min-width: 38px !important; padding: 0 6px !important; }
+
+// Order status, as the broker states it.
+.stag {
+  @extend %bk-tag;
+  @include bk-tone(--bk-open);
+  &--complete { @include bk-tone(--bk-done); }
+  &--open, &--pending_new, &--modify_pending, &--partial, &--amo { @include bk-tone(--bk-open); }
+  &--trigger_pending { @include bk-tone(--bk-trig); }
+  &--rejected { @include bk-tone(--bk-rej); }
+  &--cancelled, &--cancel_pending, &--unknown { @include bk-tone(--bk-dead); }
+}
+// Wide enough for CANCELLED and TRIGGER at this size.
+.grid-t th.w-state { width: 104px !important; }
+.grid-t--orders .stag, .grid-t--book .stag { font-size: 10.5px !important; letter-spacing: 0.05em !important; }
+
+// Product label beside a trade: same tag, neutral.
+.grid-t .tag--plain { @extend %bk-tag; @include bk-tone(--bk-dead); }
+
+// Market order: the MKT mark reads as a tag too.
+.mktpx__tag, .grid-t .mktpx__tag {
+  @extend %bk-tag;
+  height: 16px !important;
+  padding: 0 4px !important;
+  font-size: 9.5px !important;
+  line-height: 16px !important;
+  @include bk-tone(--bk-dead);
+}
+
+// ---------- Filters: a row of real buttons (All | Buy | Sell) ----------
+.segf {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  &__label { color: var(--text-3); font-size: 11.5px; white-space: nowrap; }
+  &__group {
+    display: inline-flex;
+    height: 24px;
+    padding: 1px;
+    gap: 1px;
+    border: 1px solid var(--bk-seg-edge);
+    border-radius: 4px;
+    background: var(--bk-seg-bg);
+  }
+  &__btn {
+    height: 20px;
+    padding: 0 9px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    &:hover { background: var(--bk-seg-hover); color: var(--bk-ink); }
+    &:active { transform: translateY(1px); }
+    &:focus-visible { outline: 2px solid var(--bk-tab-rule); outline-offset: 1px; }
+    &[aria-checked='true'] {
+      background: var(--bk-seg-on);
+      border-color: var(--bk-seg-on-edge);
+      color: var(--bk-seg-on-ink);
+      font-weight: 500;
+    }
+  }
+  // A filter in use: its label says so too, so a narrowed list is never a surprise.
+  &.is-set .segf__label { color: var(--bk-tab-rule); }
+}
+
+// Long lists stay a dropdown, drawn as a select button that matches the button groups.
+.fchip {
+  height: 24px !important;
+  padding: 0 8px 0 9px !important;
+  gap: 5px !important;
+  border: 1px solid var(--bk-seg-edge) !important;
+  border-radius: 4px !important;
+  background: var(--bk-seg-bg) !important;
+  box-shadow: none !important;
+  > svg:first-child { display: none !important; }
+  .fchip__label { color: var(--text-3) !important; font-size: 11.5px !important; }
+  .fchip__value { color: var(--bk-ink) !important; font-size: 12px !important; font-weight: 500; }
+  .fchip__caret { display: inline-block !important; color: var(--text-3) !important; }
+  &:hover { background: var(--bk-seg-hover) !important; border-color: var(--bk-seg-on-edge) !important; }
+  &:focus-within { outline: 2px solid var(--bk-tab-rule); outline-offset: 1px; }
+  &.is-set {
+    background: var(--bk-seg-on) !important;
+    border-color: var(--bk-seg-on-edge) !important;
+    .fchip__label { color: var(--bk-tab-rule) !important; }
+    .fchip__value, .fchip__caret { color: var(--bk-seg-on-ink) !important; }
+  }
+}
+.panel .filters { gap: 14px !important; align-items: center; flex-wrap: wrap; row-gap: 6px; }
+.panel .search { height: 24px !important; border-radius: 4px !important; margin-left: auto; }
+
+// ---------- Book tabs: flat, underlined, with a count (Kite's order book) ----------
+.vtabs { gap: 2px; }
+.vtab {
+  position: relative;
+  height: 34px !important;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-2) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  &::after { display: none !important; }
+  &::before {
+    content: '';
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: transparent;
+  }
+  &:hover { color: var(--bk-ink) !important; background: transparent !important; }
+  &[aria-selected='true'] {
+    color: var(--bk-ink) !important;
+    font-weight: 500 !important;
+    background: transparent !important;
+    &::before { background: var(--bk-tab-rule); }
+    svg { color: var(--bk-tab-rule) !important; }
+  }
+  .vtab__n {
+    min-width: 18px;
+    height: 16px;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--text-3) 22%, transparent) !important;
+    color: var(--text-2) !important;
+    font-size: 10.5px;
+    line-height: 16px;
+    text-align: center;
+  }
+  &[aria-selected='true'] .vtab__n { background: color-mix(in srgb, var(--bk-tab-rule) 22%, transparent) !important; color: var(--bk-tab-rule) !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segf__btn, .fchip { transition: none !important; }
+  .segf__btn:active { transform: none; }
+}
+
+// ---------- Light mode: the tab bar, filter row and column header were left dark by older sheets ----------
+:root[data-theme='light'] {
+  .panel__head.vtabs-head { background: #ffffff !important; border-bottom: 1px solid #dfe3e8 !important; }
+  .panel .filters { background: #f6f7f9 !important; border-bottom: 1px solid #dfe3e8 !important; }
+  .panel .search { background: #ffffff !important; border: 1px solid var(--bk-seg-edge) !important; }
+  .grid-t th { background: #eef0f3 !important; color: #3c4350 !important; border-bottom: 1px solid #d5d9df !important; }
+  .vtab { color: #4b5563 !important; }
+  .vtab[aria-selected='true'], .vtab:hover { color: var(--bk-ink) !important; }
+}
+
+// The executed price beside MKT: the same soft ink as the other figures, not bold white.
+.mktpx__px, .grid-t .mktpx__px { color: var(--bk-ink) !important; font-weight: 500 !important; }
+
+// Figures in the books (qty, price, time): regular weight in the soft ink, not bold bright white.
+.grid-t td.num, .grid-t td.r.num, .grid-t td.num b { color: var(--bk-ink) !important; font-weight: 450 !important; }
+.grid-t td.time { color: var(--text-2) !important; }
+
+// =====================================================================================================
+// Very large screens: the desk is drawn in pixels, so on a 4K panel it stayed at 13 px text and
+// 14 px icons, tables stretched across 3,800 px and the 1.75 px icon strokes looked broken. The whole
+// page is scaled with the screen instead, so text, icons, tags and rows grow together and every
+// layout keeps the proportions it has at 1920. The frame's full-height rule divides by the same
+// factor, because a zoomed 100dvh would otherwise run past the window.
+// =====================================================================================================
+// Only a true 4K screen at 100% Windows scaling (3,400 px and wider) is scaled. A 1440p monitor, or 4K
+// at 125-150% scaling, is 2,000-3,000 px wide to the browser and keeps the native size, as Kite does.
+:root { --ui-zoom: 1; }
+@media (min-width: 3400px) { :root { --ui-zoom: 1.5; } }
+@media (min-width: 3400px) {
+  html { zoom: var(--ui-zoom); }
+  .desk { height: calc(100dvh / var(--ui-zoom)) !important; }
+  .login { min-height: calc(100dvh / var(--ui-zoom)) !important; }
+}
+
+// ---------- Rows: the stop-loss state is the tag and the edge mark, not a tinted row ----------
+.grid-t tbody tr.lvl-bad td,
+.grid-t tbody tr.lvl-warn td,
+.grid-t tbody tr.lvl-bad,
+.grid-t tbody tr.lvl-warn { background: transparent !important; }
+.grid-t tbody tr:hover td { background: color-mix(in srgb, var(--text-3) 7%, transparent) !important; }
+
+// ---------- P&L: coloured figures, as a broker shows them; no bar painted behind the number ----------
+.grid-t td.barcell { background: transparent !important; }
+.grid-t td.barcell .pbar { background: none !important; box-shadow: none !important; &::before, &::after { display: none !important; } }
+.grid-t td.is-up, .grid-t td.is-up .pbar { color: var(--bk-done) !important; }
+.grid-t td.is-down, .grid-t td.is-down .pbar { color: var(--bk-rej) !important; }
+
+// ---------- Check columns (SL, Exch., Qty, Rule): room for their headings ----------
+.grid-t th.w-chk { width: 44px !important; padding: 0 4px !important; font-size: 11px !important; text-align: center; }
+.grid-t td.c { padding-left: 4px !important; padding-right: 4px !important; }
+
+// ---------- Filter band: neutral grey, the same family as the panel, no brown ----------
+:root, :root[data-theme='dark'] { --bk-band: #1c1d20; --bk-band-edge: #2c2e33; }
+:root[data-theme='light'] { --bk-band: #f6f7f9; --bk-band-edge: #dfe3e8; }
+.panel .filters, .filters { background: var(--bk-band) !important; border-bottom: 1px solid var(--bk-band-edge) !important; }
+.panel .search { min-width: 200px; background: var(--bk-seg-bg) !important; border: 1px solid var(--bk-seg-edge) !important; }
+
+// ---------- Status bar: quiet chrome, the way a terminal's footer is; colour only for state ----------
+:root, :root[data-theme='dark'] { --bk-sbar: #161719; --bk-sbar-ink: #9aa0a8; --bk-sbar-edge: #2a2c30; }
+:root[data-theme='light'] { --bk-sbar: #eceef1; --bk-sbar-ink: #4b5563; --bk-sbar-edge: #d5d9df; }
+.sbar {
+  background: var(--bk-sbar) !important;
+  color: var(--bk-sbar-ink) !important;
+  border-top: 1px solid var(--bk-sbar-edge);
+  .sbar__item .num { color: var(--bk-ink); }
+  button.sbar__item:hover { background: color-mix(in srgb, var(--text-3) 14%, transparent) !important; color: var(--bk-ink) !important; }
+  .sbar__link i { background: var(--bk-done) !important; }
+  .sbar__mkt { background: var(--bk-dead) !important; &.is-open { background: var(--bk-done) !important; } }
+  &--down { background: color-mix(in srgb, var(--bk-rej) 22%, var(--bk-sbar)) !important; color: var(--bk-ink) !important; }
+}
+
+// ---------- Account tile alerts: a slim line with a red edge, not a full red band ----------
+.quad__alert {
+  margin: 0 !important;
+  padding: 5px 12px !important;
+  border-left: 2px solid var(--bk-rej) !important;
+  background: color-mix(in srgb, var(--bk-rej) 7%, transparent) !important;
+  color: color-mix(in srgb, var(--bk-rej) 80%, var(--bk-ink)) !important;
+  font-size: 12px !important;
+}
+
+// Corner radii, one scale for the whole desk: containers 8 px, blocks inside them 6 px,
+// controls 4 px, tags 2 px.
+
+// ---------- Light mode: sidebar, page header and account stats were hard-coded dark ----------
+// (dark text on #181818, so the app name and the page title disappeared). Light surfaces here.
+:root[data-theme='light'] {
+  .rail, .top, .astats {
+    background: #ffffff !important;
+    border-color: #dfe3e8 !important;
+    color: #2a313b !important;
+  }
+  .rail { color: #4b5563 !important; }
+  .rail a, .rail button, .rail__item { color: #4b5563; }
+  .rail__item[aria-current='page'] { background: #e9eef6 !important; color: #10151c !important; }
+  .rail__section { color: #6b7280 !important; }
+  .top h1, .rail__brand b { color: #10151c !important; }
+  .astats dt { color: #6b7280 !important; }
+  .astats dd { color: #10151c !important; }
+  .iconbtn { color: #4b5563 !important; }
+  .acctbar { background: #f6f7f9 !important; border-color: #dfe3e8 !important; }
+  .rail dl { background: #f6f7f9 !important; border: 1px solid #e3e6ea; }
+  .rail dl dt { color: #6b7280 !important; }
+  .rail dl dd { color: #10151c !important; }
+}

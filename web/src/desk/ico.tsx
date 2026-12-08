@@ -22,6 +22,7 @@ import {
   LayoutGrid,
   List,
   ListChecks,
+  ListFilter,
   LogOut,
   Maximize2,
   Moon,
@@ -38,6 +39,7 @@ import {
   Volume2,
   VolumeX,
   Wifi,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -91,6 +93,8 @@ export const ChevronDown = make(LChevronDown);
 export const ChevronLeft = make(LChevronLeft);
 export const ChevronRight = make(LChevronRight);
 export const FilterRemove = make(FilterX);
+export const Filter = make(ListFilter);
+export const Close = make(X);
 export const ListBulleted = make(List);
 export const Search = make(LSearch);
 export const Tag = make(LTag);

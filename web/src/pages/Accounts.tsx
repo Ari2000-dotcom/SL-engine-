@@ -91,8 +91,8 @@ function AccountsGrid({ rows, look, admin, busy, onSignIn }: { rows: { a: Accoun
             <th className="r grp pnlcol">Day MTM</th>
             <th className="r">Available</th>
             <th className="r">Used</th>
-            <th className="w-use">Margin in use</th>
-            <th className="grp">Warnings</th>
+            <th className="w-use head-value">Margin in use</th>
+            <th className="grp head-check">Warnings</th>
             {act && <th className="w-act" />}
           </tr>
         </thead>

@@ -34,10 +34,7 @@ export function Login({ onSession }: { onSession: (s: Session, remember: boolean
       <section className="login__panel" aria-labelledby="login-title">
         <DeskBrand />
         <form onSubmit={submit}>
-          <div>
-            <h1 id="login-title">Sign in to RMS Desk</h1>
-            <p>Use your desk credentials to access the monitor.</p>
-          </div>
+          <h1 id="login-title">Sign in</h1>
           {error && <Alert tone="danger" title={error} />}
           <Input label="Username" name="username" autoComplete="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} />
           <PasswordField label="Password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />

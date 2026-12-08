@@ -28,12 +28,12 @@ const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${S
 /** Rounded rupee ticks: 0 always sits on a gridline. */
 function ticks(min: number, max: number): number[] {
   const span = Math.max(max - min, 1);
-  const raw = span / 4;
+  const raw = Math.max(1, span / 4);
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((s) => s >= raw) ?? raw;
-  const out: number[] = [];
-  for (let v = Math.floor(min / step) * step; v <= max + step / 2; v += step) out.push(Math.round(v));
-  return out;
+  const first = Math.floor(min / step);
+  const last = Math.ceil(max / step);
+  return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
 }
 
 const short = (v: number) => {

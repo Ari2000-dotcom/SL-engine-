@@ -1,6 +1,6 @@
 import { fmtRupee } from '../format';
 import { SideBuy, SideSell, StateAmo, StateCancelled, StateDone, StateOpen, StatePart, StatePending, StateRejected, StateTrigger } from '../icons';
-import type { Leg } from '../types';
+import type { Leg, Order, Trade } from '../types';
 
 export const OPEN_STATES = new Set(['PENDING_NEW', 'OPEN', 'TRIGGER_PENDING', 'MODIFY_PENDING', 'CANCEL_PENDING', 'PARTIAL', 'AMO']);
 export const STATE_LABEL: Record<string, string> = {
@@ -23,6 +23,26 @@ export const KIND_LABEL: Record<string, string> = {
   SL_MARKET: 'SL market',
   GTT_SL: 'GTT stop',
 };
+
+/**
+ * Average executed price of each order, from its fills in the trade book (weighted by quantity), keyed by
+ * broker order id. Orders with no fill yet are absent. Trades come with the full poll, so a market order
+ * can show as filled a moment before its price arrives.
+ */
+export function fillPrices(trades: Trade[]): Map<string, number> {
+  const sum = new Map<string, { qty: number; value: number }>();
+  for (const t of trades) {
+    if (!(t.qty > 0) || !(t.price > 0)) continue;
+    const s = sum.get(t.broker_order_id) ?? { qty: 0, value: 0 };
+    s.qty += t.qty;
+    s.value += t.qty * t.price;
+    sum.set(t.broker_order_id, s);
+  }
+  return new Map([...sum].map(([id, s]) => [id, s.value / s.qty]));
+}
+
+/** A market order (including stop-loss market): it carries no price of its own until it executes. */
+export const isMarketOrder = (o: Pick<Order, 'kind' | 'price'>): boolean => o.kind === 'MARKET' || o.kind === 'SL_MARKET' || !(o.price > 0);
 
 /** Open profit or loss from quantity and price. Contract multipliers are not applied, so treat it as an estimate. */
 export const legPnl = (l: Leg): number | null => (l.ltp == null || !(l.avg_price > 0) ? null : (l.ltp - l.avg_price) * l.net_qty);

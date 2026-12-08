@@ -1,7 +1,8 @@
-import { Fragment, useMemo, useState } from 'react';
-import { Activity, ArrowsHorizontal, Box, Calendar, Catalog, ChartCandlestick, CheckmarkOutline, ChevronDown, FilterRemove, ListBulleted, Search, Tag, Time, WarningAlt } from './ico';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, ArrowsHorizontal, Box, Calendar, Catalog, ChartCandlestick, CheckmarkOutline, ChevronDown, Close, Filter, ListBulleted, Search, Tag, Time, WarningAlt } from './ico';
+import { createPortal } from 'react-dom';
 import { fetchBook } from '../api';
-import { OPEN_STATES, STATE_LABEL, KIND_LABEL } from '../components/bookParts';
+import { OPEN_STATES, STATE_LABEL, KIND_LABEL, fillPrices } from '../components/bookParts';
 import { Tick } from '../components/Check';
 import { parseContract } from '../contract';
 import { fmtClock, fmtInt, fmtMoney, fmtPnl, fmtPrice } from '../format';
@@ -68,28 +69,149 @@ const POS_ALL: PosFilter = { status: 'all', carry: 'all', kind: 'all', product: 
 
 type ChipIcon = typeof Activity;
 
+/** One filter offered in a FilterMenu. `all` is the value that means "no filter". */
+interface FilterDef {
+  key: string;
+  label: string;
+  icon: ChipIcon;
+  value: string;
+  all: string;
+  options: [string, string][];
+  onChange: (v: string) => void;
+}
+
 /**
- * One filter as a chip: icon, name, and the current choice. It is a native select underneath, so it
- * works from the keyboard and opens the system list; a chip that filters something is drawn in accent.
+ * Every filter of a book behind one "Filters" button. The button shows how many are on and turns blue
+ * when the list is narrowed; it opens a panel with one row per filter (short lists as buttons, long ones
+ * as a select) and a Reset. Filters in use also sit beside the button as chips that remove themselves.
  */
-function Chip<T extends string>({ icon: Icon, label, value, all, options, onChange }: { icon: ChipIcon; label: string; value: T; all: T; options: [T, string][]; onChange: (v: T) => void }) {
-  const set = value !== all;
-  const text = options.find(([v]) => v === value)?.[1] ?? value;
+function FilterMenu({ label, filters, onReset, compact }: { label: string; filters: FilterDef[]; onReset: () => void; compact?: boolean }) {
+  // The panel is drawn at page level, under the button, so the book's clipped edges never cut it off.
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const open = at !== null;
+  const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const active = filters.filter((f) => f.value !== f.all);
+  const toggle = () => {
+    if (open || !btn.current) return setAt(null);
+    const r = btn.current.getBoundingClientRect();
+    setAt({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 348)) });
+  };
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!box.current?.contains(t) && !panel.current?.contains(t)) setAt(null);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAt(null);
+        btn.current?.focus();
+      }
+    };
+    const close = () => setAt(null);
+    document.addEventListener('mousedown', down);
+    document.addEventListener('keydown', key);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('mousedown', down);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('resize', close);
+    };
+  }, [open]);
+  const text = (f: FilterDef) => f.options.find(([v]) => v === f.value)?.[1] ?? f.value;
   return (
-    <label className={`fchip${set ? ' is-set' : ''}`} title={`${label}: ${text}`}>
-      <Icon size={14} aria-hidden="true" />
-      <span className="fchip__label">{label}</span>
-      <span className="fchip__value">{text}</span>
-      <ChevronDown size={12} aria-hidden="true" className="fchip__caret" />
-      <select value={value} onChange={(e) => onChange(e.target.value as T)} aria-label={label}>
-        {options.map(([v, t]) => (
-          <option key={v} value={v}>{t}</option>
-        ))}
-      </select>
-    </label>
+    <div className="fmenu" ref={box}>
+      {compact ? (
+        <button ref={btn} type="button" className={`fmenu__icon${active.length ? ' is-set' : ''}`} aria-expanded={open} aria-haspopup="dialog" onClick={toggle} title={active.length ? `${label}: ${active.map((f) => `${f.label} ${text(f)}`).join(', ')}` : label} aria-label={label}>
+          <Filter size={12} aria-hidden="true" />
+          {active.length > 0 && <i className="fmenu__dot" aria-hidden="true" />}
+        </button>
+      ) : (
+        <button ref={btn} type="button" className={`fmenu__btn${active.length ? ' is-set' : ''}`} aria-expanded={open} aria-haspopup="dialog" onClick={toggle}>
+          <Filter size={14} aria-hidden="true" />
+          <span>Filters</span>
+          {active.length > 0 && <span className="fmenu__n num">{active.length}</span>}
+          <ChevronDown size={12} aria-hidden="true" className="fmenu__caret" />
+        </button>
+      )}
+      {!compact && active.map((f) => (
+        <button key={f.key} type="button" className="fmenu__chip" onClick={() => f.onChange(f.all)} title={`Remove the ${f.label.toLowerCase()} filter`}>
+          <span className="fmenu__chip-k">{f.label}</span>
+          <span className="fmenu__chip-v">{text(f)}</span>
+          <Close size={12} aria-hidden="true" />
+        </button>
+      ))}
+      {open && createPortal(
+        <div ref={panel} className="fmenu__panel" role="dialog" aria-label={label} style={{ top: at.top, left: at.left }}>
+          <div className="fmenu__head">
+            <b>{label}</b>
+            <button type="button" className="fmenu__reset" onClick={onReset} disabled={!active.length}>Reset</button>
+          </div>
+          {filters.map((f) => (
+            <div key={f.key} className={`fmenu__row${f.value !== f.all ? ' is-set' : ''}`}>
+              <span className="fmenu__label">
+                <f.icon size={13} aria-hidden="true" />
+                {f.label}
+              </span>
+              {f.options.length <= 4 ? (
+                <div className="fmenu__seg" role="radiogroup" aria-label={f.label}>
+                  {f.options.map(([v, t]) => (
+                    <button key={v} type="button" role="radio" aria-checked={v === f.value} onClick={() => f.onChange(v)}>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <label className="fmenu__select">
+                  <select value={f.value} onChange={(e) => f.onChange(e.target.value)} aria-label={f.label}>
+                    {f.options.map(([v, t]) => (
+                      <option key={v} value={v}>{t}</option>
+                    ))}
+                  </select>
+                  <ChevronDown size={12} aria-hidden="true" />
+                </label>
+              )}
+            </div>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </div>
   );
 }
 
+
+/** A column heading with its filters behind a small funnel icon. */
+function ColHead({ title, filters, onReset }: { title: string; filters?: FilterDef[]; onReset?: () => void }) {
+  if (!filters?.length || !onReset) return <>{title}</>;
+  return (
+    <span className="colhead">
+      <span>{title}</span>
+      <FilterMenu compact label={`Filter by ${title.toLowerCase()}`} filters={filters} onReset={onReset} />
+    </span>
+  );
+}
+
+/** Column filters a table shows in its headings, and how to clear all of them. */
+interface HeadFilters {
+  cols: Record<string, { filters: FilterDef[]; reset: () => void }>;
+  active: boolean;
+  resetAll: () => void;
+}
+
+/** Empty table: says so, and offers to clear the filters when they are what emptied it. */
+function EmptyRows({ what, head }: { what: string; head?: HeadFilters }) {
+  return (
+    <div className="panel__empty">
+      No {what} match these filters.
+      {head?.active && (
+        <button type="button" className="fmenu__reset fmenu__reset--empty" onClick={head.resetAll}>Reset filters</button>
+      )}
+    </div>
+  );
+}
 
 // ---------- Position book ----------
 
@@ -139,8 +261,8 @@ function Proximity({ leg }: { leg: Leg }) {
   );
 }
 
-function PositionsTable({ rows, hover, onHover, onOpen }: { rows: Row[]; hover: string | null; onHover: (k: string | null) => void; onOpen: (l: Leg) => void }) {
-  if (!rows.length) return <div className="panel__empty">No positions match these filters.</div>;
+function PositionsTable({ rows, hover, onHover, onOpen, head }: { rows: Row[]; hover: string | null; onHover: (k: string | null) => void; onOpen: (l: Leg) => void; head?: HeadFilters }) {
+  if (!rows.length) return <EmptyRows what="positions" head={head} />;
   const total = rows.reduce((s, r) => s + (r.p.pnl ?? 0), 0);
   // Every P&L bar is drawn against the largest P&L in view, so the eye finds the big movers first.
   const maxAbs = Math.max(1, ...rows.map((r) => Math.abs(r.p.pnl ?? 0)));
@@ -148,15 +270,15 @@ function PositionsTable({ rows, hover, onHover, onOpen }: { rows: Row[]; hover: 
     <table className="grid-t grid-t--book">
       <thead>
         <tr>
-          <th className="w-prod">Product</th>
-          <th className="w-inst">Instrument</th>
+          <th className="w-prod"><ColHead title="Product" filters={head?.cols.product?.filters} onReset={head?.cols.product?.reset} /></th>
+          <th className="w-inst"><ColHead title="Instrument" filters={head?.cols.instrument?.filters} onReset={head?.cols.instrument?.reset} /></th>
           <th className="r w-qty grp">Qty</th>
           <th className="r w-px opt2">Avg</th>
           <th className="r w-px opt1">LTP</th>
           <th className="r w-pnl grp pnlcol">P&amp;L</th>
-          <th className="r w-qty grp">SL qty</th>
-          <th className="r w-px">Trigger</th>
-          <th className="r w-at opt2">SL at</th>
+          <th className="r w-qty grp head-check">SL qty</th>
+          <th className="r w-px head-check">Trigger</th>
+          <th className="r w-at opt2 head-check">SL at</th>
           <th className="c w-chk grp" title="A stop-loss order is placed for this position">SL</th>
           <th className="c w-chk" title="The exchange has accepted the stop-loss, not only received it">Exch.</th>
           <th className="c w-chk" title="Stop-loss quantity equals the position">Qty</th>
@@ -187,7 +309,7 @@ function PositionsTable({ rows, hover, onHover, onOpen }: { rows: Row[]; hover: 
               <td>
                 <div className="cc">
                   <Sym symbol={p.symbol} broker={leg?.broker} />
-                  {p.overnight_qty !== 0 && <span className="tag" title={`Carried from the last session: ${fmtInt(p.overnight_qty)}`}>Carried</span>}
+                  {p.overnight_qty !== 0 && <span className="tag" title={`Carried forward from the last session: ${fmtInt(p.overnight_qty)}`}>CF</span>}
                   {warn && <span className="tag tag--warn" title={leg?.warnings?.join('\n')} aria-label={`Warning: ${leg?.warnings?.[0]}`}>!</span>}
                 </div>
               </td>
@@ -269,21 +391,40 @@ function OrderType({ kind }: { kind: string }) {
 }
 
 const KIND_SHORT: Record<string, string> = { MARKET: 'MKT', LIMIT: 'LMT', SL_LIMIT: 'SL', SL_MARKET: 'SL-M', GTT_SL: 'GTT' };
+/**
+ * Newest-placed first, then by order number. Placement time does not change when an order fills or is
+ * modified, so rows hold their place; the server sends the same order, this only guards the screen.
+ */
+const byPlaced = (a: Order, b: Order): number =>
+  Date.parse(b.order_ts) - Date.parse(a.order_ts) || b.broker_order_id.length - a.broker_order_id.length || b.broker_order_id.localeCompare(a.broker_order_id);
 const isStop = (kind: string) => kind === 'SL_LIMIT' || kind === 'SL_MARKET' || kind === 'GTT_SL';
 
-function OrdersTable({ orders, linked }: { orders: Order[]; linked: Set<string> }) {
-  if (!orders.length) return <div className="panel__empty">No orders match these filters.</div>;
+/**
+ * A market order carries no price of its own: show MKT and, once it has filled, the average price it
+ * executed at, taken from the trade book. Until the trade book catches up a filled order shows "MKT …".
+ */
+function MarketPrice({ fill, filled }: { fill: number | undefined; filled: number }) {
+  return (
+    <span className="mktpx" title={fill != null ? `Market order, executed at an average of ${fmtPrice(fill)} for ${fmtInt(filled)} qty` : filled > 0 ? 'Filled; the execution price arrives with the next trade-book read' : 'Market order, not filled yet'}>
+      <span className="mktpx__tag">MKT</span>
+      {fill != null ? <span className="mktpx__px">{fmtPrice(fill)}</span> : filled > 0 ? <span className="muted">…</span> : null}
+    </span>
+  );
+}
+
+function OrdersTable({ orders, linked, fills, head }: { orders: Order[]; linked: Set<string>; fills: Map<string, number>; head?: HeadFilters }) {
+  if (!orders.length) return <EmptyRows what="orders" head={head} />;
   return (
     <table className="grid-t grid-t--book grid-t--orders">
       <thead>
         <tr>
           <th className="w-time">Time</th>
-          <th className="w-side">Type</th>
+          <th className="w-side"><ColHead title="Type" filters={head?.cols.type?.filters} onReset={head?.cols.type?.reset} /></th>
           <th className="w-inst w-inst--ord">Instrument</th>
           <th className="w-oprod oprod">Product</th>
           <th className="r w-oqty grp">Qty.</th>
           <th className="r w-oprice">Price</th>
-          <th className="w-state grp">Status</th>
+          <th className="w-state grp"><ColHead title="Status" filters={head?.cols.status?.filters} onReset={head?.cols.status?.reset} /></th>
         </tr>
       </thead>
       <tbody>
@@ -320,7 +461,7 @@ function OrdersTable({ orders, linked }: { orders: Order[]; linked: Set<string> 
                 {stop && o.trigger_price != null ? (
                   <><small className="trg">trg</small>{fmtPrice(o.trigger_price)}</>
                 ) : o.kind === 'MARKET' || !(o.price > 0) ? (
-                  <span className="muted">Market</span>
+                  <MarketPrice fill={fills.get(o.broker_order_id)} filled={o.filled_qty} />
                 ) : (
                   fmtPrice(o.price)
                 )}
@@ -335,14 +476,14 @@ function OrdersTable({ orders, linked }: { orders: Order[]; linked: Set<string> 
   );
 }
 
-function TradesTable({ trades }: { trades: Trade[] }) {
-  if (!trades.length) return <div className="panel__empty">No trades match these filters.</div>;
+function TradesTable({ trades, head }: { trades: Trade[]; head?: HeadFilters }) {
+  if (!trades.length) return <EmptyRows what="trades" head={head} />;
   return (
     <table className="grid-t grid-t--book grid-t--orders">
       <thead>
         <tr>
           <th className="w-time">Time</th>
-          <th className="w-side">Side</th>
+          <th className="w-side"><ColHead title="Side" filters={head?.cols.type?.filters} onReset={head?.cols.type?.reset} /></th>
           <th className="w-inst w-inst--ord">Instrument</th>
           <th className="r w-qty">Qty</th>
           <th className="r w-px">Price</th>
@@ -419,7 +560,6 @@ export function Positions({ accounts, account, onAccount, look, token, now, onAu
     if (pf.problems && !(r.leg && (!legChecks(r.leg).ok || (r.leg.warnings?.length ?? 0) > 0))) return false;
     return true;
   });
-  const filtered = JSON.stringify({ ...pf, status: 'all', problems: false }) !== JSON.stringify(POS_ALL);
   type PosTab = 'all' | 'open' | 'closed' | 'problems';
   const posTab: PosTab = pf.problems ? 'problems' : pf.status;
   const setPosTab = (t: PosTab) => setPf({ ...pf, status: t === 'problems' ? 'open' : t, problems: t === 'problems' });
@@ -440,6 +580,7 @@ export function Positions({ accounts, account, onAccount, look, token, now, onAu
   const linked = new Set(hoverLeg ? hoverLeg.sl_order_ids : openLegs.flatMap((l) => l.sl_order_ids));
 
   const working = (book?.orders ?? []).filter((o) => OPEN_STATES.has(o.state));
+  const fills = useMemo(() => fillPrices(book?.trades ?? []), [book]);
   const view: OrderView = picked ?? (working.length ? 'working' : 'all');
   const needle = q.trim().toUpperCase();
   const orderRows = (view === 'working' ? working : book?.orders ?? []).filter((o) => {
@@ -451,8 +592,53 @@ export function Positions({ accounts, account, onAccount, look, token, now, onAu
     if (view === 'all' && ostate === 'cancelled' && o.state !== 'CANCELLED') return false;
     if (needle && !o.symbol.includes(needle)) return false;
     return true;
-  });
+  }).sort(byPlaced);
   const tradeRows = (book?.trades ?? []).filter((t) => (side === 'all' || t.side === side) && (!needle || t.symbol.includes(needle)));
+
+  // Column filters: each heading carries the filters for its own column.
+  const posHead: HeadFilters = {
+    active: pf.carry !== 'all' || pf.kind !== 'all' || pf.product !== 'all' || pf.underlying !== '' || pf.expiry !== '',
+    resetAll: () => setPf((p) => ({ ...POS_ALL, status: p.status, problems: p.problems })),
+    cols: {
+      product: {
+        reset: () => setPf((p) => ({ ...p, product: 'all' })),
+        filters: [{ key: 'product', label: 'Product', icon: Box, value: pf.product, all: 'all', options: [['all', 'All'], ['CARRYFORWARD', 'NRML'], ['INTRADAY', 'MIS']], onChange: (v) => setPf((p) => ({ ...p, product: v as PosFilter['product'] })) }],
+      },
+      instrument: {
+        reset: () => setPf((p) => ({ ...p, underlying: '', kind: 'all', expiry: '', carry: 'all' })),
+        filters: [
+          { key: 'underlying', label: 'Underlying', icon: Catalog, value: pf.underlying, all: '', options: [['', 'All'], ...underlyings.map((u) => [u, u] as [string, string])], onChange: (v) => setPf((p) => ({ ...p, underlying: v, expiry: '' })) },
+          { key: 'kind', label: 'Type', icon: ChartCandlestick, value: pf.kind, all: 'all', options: [['all', 'All'], ['CE', 'CE'], ['PE', 'PE'], ['FUT', 'FUT']], onChange: (v) => setPf((p) => ({ ...p, kind: v as PosFilter['kind'] })) },
+          { key: 'expiry', label: 'Expiry', icon: Calendar, value: pf.expiry, all: '', options: [['', 'All'], ...expiries.map((x) => [x, x] as [string, string])], onChange: (v) => setPf((p) => ({ ...p, expiry: v })) },
+          { key: 'carry', label: 'Taken', icon: Time, value: pf.carry, all: 'all', options: [['all', 'Any day'], ['today', 'Today'], ['carried', 'Carried']], onChange: (v) => setPf((p) => ({ ...p, carry: v as PosFilter['carry'] })) },
+        ],
+      },
+    },
+  };
+  const ordHead: HeadFilters = {
+    active: side !== 'all' || otype !== 'all' || ostate !== 'all',
+    resetAll: () => {
+      setSide('all');
+      setOtype('all');
+      setOstate('all');
+    },
+    cols: {
+      type: {
+        reset: () => {
+          setSide('all');
+          setOtype('all');
+        },
+        filters: [
+          { key: 'side', label: 'Side', icon: ArrowsHorizontal, value: side, all: 'all', options: [['all', 'All'], ['BUY', 'Buy'], ['SELL', 'Sell']], onChange: (v) => setSide(v as OrdSide) },
+          ...(view !== 'trades' ? [{ key: 'otype', label: 'Order', icon: Tag, value: otype, all: 'all', options: [['all', 'All'], ['stop', 'Stop-loss'], ['entry', 'Entry']] as [string, string][], onChange: (v: string) => setOtype(v as OrdType) }] : []),
+        ],
+      },
+      status: {
+        reset: () => setOstate('all'),
+        filters: view === 'all' ? [{ key: 'ostate', label: 'Status', icon: Activity, value: ostate, all: 'all', options: [['all', 'Any'], ['done', 'Executed'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']], onChange: (v) => setOstate(v as OrdState) }] : [],
+      },
+    },
+  };
 
   if (!accounts.length) return <div className="panel__empty panel__empty--page">Add a broker account under Accounts to see its positions here.</div>;
 
@@ -467,10 +653,10 @@ export function Positions({ accounts, account, onAccount, look, token, now, onAu
   return (
     <div className="pos">
       <div className="split">
-        <section className="panel" aria-label="Position book">
-          <div className="acctbar">
+        <section className="panel" aria-labelledby="position-book-title">
+          <header className="book-heading">
+            <h2 id="position-book-title">Position book</h2>
             <AccountPicker accounts={accounts} current={account} onPick={onAccount} look={look} issues={issues} now={now} />
-            {acc && <AccountStats a={acc} />}
             {anyIssue ? (
               <button
                 type="button"
@@ -487,9 +673,9 @@ export function Positions({ accounts, account, onAccount, look, token, now, onAu
                 All protected
               </span>
             )}
-          </div>
+          </header>
+          <div className="acctbar">{acc && <AccountStats a={acc} />}</div>
           <header className="panel__head vtabs-head">
-            <h2 className="sr-only">Positions</h2>
             <div className="vtabs" role="tablist" aria-label="Positions to show">
               {posTabs.map((t) => (
                 <button key={t.id} type="button" role="tab" aria-selected={posTab === t.id} className={`vtab${t.id === 'problems' && t.n > 0 ? ' vtab--alert' : ''}`} onClick={() => setPosTab(t.id)}>
@@ -500,22 +686,13 @@ export function Positions({ accounts, account, onAccount, look, token, now, onAu
               ))}
             </div>
           </header>
-          <div className="filters" role="toolbar" aria-label="Filter positions">
-            <Chip icon={Time} label="Taken" value={pf.carry} all="all" onChange={(v) => setPf({ ...pf, carry: v })} options={[['all', 'Any day'], ['today', 'Today'], ['carried', 'Carried']]} />
-            <Chip icon={ChartCandlestick} label="Type" value={pf.kind} all="all" onChange={(v) => setPf({ ...pf, kind: v })} options={[['all', 'All'], ['CE', 'Calls (CE)'], ['PE', 'Puts (PE)'], ['FUT', 'Futures']]} />
-            <Chip icon={Box} label="Product" value={pf.product} all="all" onChange={(v) => setPf({ ...pf, product: v })} options={[['all', 'All'], ['CARRYFORWARD', 'NRML'], ['INTRADAY', 'MIS']]} />
-            <Chip icon={Catalog} label="Underlying" value={pf.underlying} all="" onChange={(v) => setPf({ ...pf, underlying: v, expiry: '' })} options={[['', 'All'], ...underlyings.map((u) => [u, u] as [string, string])]} />
-            <Chip icon={Calendar} label="Expiry" value={pf.expiry} all="" onChange={(v) => setPf({ ...pf, expiry: v })} options={[['', 'All'], ...expiries.map((x) => [x, x] as [string, string])]} />
-            {filtered && (
-              <button type="button" className="fclear" onClick={() => setPf({ ...POS_ALL, status: pf.status, problems: pf.problems })} title="Clear filters">
-                <FilterRemove size={14} aria-hidden="true" /> Clear
-              </button>
-            )}
-          </div>
-          <div className="panel__body">{loading && !book ? <div className="panel__empty">Loading…</div> : <PositionsTable rows={shownRows} hover={hover} onHover={setHover} onOpen={onOpen} />}</div>
+          <div className="panel__body">{loading && !book ? <div className="panel__empty">Loading…</div> : <PositionsTable rows={shownRows} hover={hover} onHover={setHover} onOpen={onOpen} head={posHead} />}</div>
         </section>
 
-        <section className="panel" aria-label="Order book">
+        <section className="panel" aria-labelledby="order-book-title">
+          <header className="book-heading">
+            <h2 id="order-book-title">Order book</h2>
+          </header>
           <div className="acctbar acctbar--orders">
             <dl className="astats">
               <div>
@@ -541,7 +718,6 @@ export function Positions({ accounts, account, onAccount, look, token, now, onAu
             </dl>
           </div>
           <header className="panel__head vtabs-head">
-            <h2 className="sr-only">Orders</h2>
             <div className="vtabs" role="tablist" aria-label="Order book">
               {([['working', 'Open orders', working.length, Time], ['all', 'All orders', book?.orders.length ?? 0, ListBulleted], ['trades', 'Trades', book?.trades.length ?? 0, CheckmarkOutline]] as const).map(([v, label, n, Icon]) => (
                 <button key={v} type="button" role="tab" aria-selected={view === v} className="vtab" onClick={() => setView(v)}>
@@ -551,18 +727,13 @@ export function Positions({ accounts, account, onAccount, look, token, now, onAu
                 </button>
               ))}
             </div>
-          </header>
-          <div className="filters" role="toolbar" aria-label="Filter orders">
-            <Chip icon={ArrowsHorizontal} label="Side" value={side} all="all" onChange={setSide} options={[['all', 'All'], ['BUY', 'Buy'], ['SELL', 'Sell']]} />
-            {view !== 'trades' && <Chip icon={Tag} label="Order" value={otype} all="all" onChange={setOtype} options={[['all', 'All'], ['stop', 'Stop-loss'], ['entry', 'Entry']]} />}
-            {view === 'all' && <Chip icon={Activity} label="Status" value={ostate} all="all" onChange={setOstate} options={[['all', 'Any'], ['done', 'Executed'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']]} />}
-            <label className="search">
+            <label className="search search--tabs">
               <Search size={14} aria-hidden="true" />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search, e.g. NIFTY…" aria-label="Search instrument" name="q" type="search" autoComplete="off" spellCheck={false} />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search instrument" name="q" type="search" autoComplete="off" spellCheck={false} />
             </label>
-          </div>
+          </header>
           <div className="panel__body">
-            {loading && !book ? <div className="panel__empty">Loading…</div> : view === 'trades' ? <TradesTable trades={tradeRows} /> : <OrdersTable orders={orderRows} linked={linked} />}
+            {loading && !book ? <div className="panel__empty">Loading…</div> : view === 'trades' ? <TradesTable trades={tradeRows} head={ordHead} /> : <OrdersTable orders={orderRows} linked={linked} fills={fills} head={ordHead} />}
           </div>
           <footer className="panel__foot muted">Point at or tab to a position to light up its stop-loss orders here.</footer>
         </section>

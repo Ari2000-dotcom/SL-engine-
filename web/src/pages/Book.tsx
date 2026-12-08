@@ -9,7 +9,7 @@ import { ActiveGlide } from '../components/ActiveGlide';
 import { ClientBoard } from '../components/ClientBoard';
 import { ConnectionPill, StatusPill, coverageTone } from '../components/StatusPill';
 import { Empty, FlashCell, IncidentsTable, rowKeys, type Lookups, type OpenLeg } from '../components/tables';
-import { OPEN_STATES, KIND_LABEL, Side, StateChip, fmtSigned, initials, legPnl } from '../components/bookParts';
+import { OPEN_STATES, KIND_LABEL, Side, StateChip, fillPrices, fmtSigned, initials, isMarketOrder, legPnl } from '../components/bookParts';
 import { BROKER_NAME, fmtAgo, fmtClock, fmtInt, fmtPrice, fmtRupee } from '../format';
 import { useDebounced, usePolled } from '../hooks';
 import { Search } from '../icons';
@@ -28,7 +28,8 @@ interface Props {
   ackBusy: number | null;
 }
 
-function OrdersTable({ rows }: { rows: Order[] }) {
+function OrdersTable({ rows, trades }: { rows: Order[]; trades: Trade[] }) {
+  const fills = fillPrices(trades);
   return (
     <div className="tscroll tscroll--inner" role="region" aria-label="Order table scroll area" tabIndex={0}>
       <table className="dt dt--tight dt--orders" aria-label="Orders">
@@ -59,7 +60,13 @@ function OrdersTable({ rows }: { rows: Order[] }) {
                 {fmtInt(o.filled_qty)} / {fmtInt(o.qty)}
               </td>
               <td className="num">
-                {o.price ? fmtPrice(o.price) : 'Market'}
+                {isMarketOrder(o) ? (
+                  <span title={fills.has(o.broker_order_id) ? 'Market order: average executed price' : undefined}>
+                    Market{fills.has(o.broker_order_id) && <> · <b>{fmtPrice(fills.get(o.broker_order_id)!)}</b></>}
+                  </span>
+                ) : (
+                  fmtPrice(o.price)
+                )}
                 {o.trigger_price != null && <span className="sub">trigger {fmtPrice(o.trigger_price)}</span>}
               </td>
               <td>
@@ -499,7 +506,7 @@ export function Book({ view, now, look, token, onAuthLost, onOpen, selected, onA
               ) : (activeTab === 'open' ? openOrders : orders).length === 0 ? (
                 <p className="acct__none">{activeTab === 'open' ? 'No open orders.' : 'No orders today.'}</p>
               ) : (
-                <OrdersTable rows={activeTab === 'open' ? openOrders : orders} />
+                <OrdersTable rows={activeTab === 'open' ? openOrders : orders} trades={trades} />
               )}
               {fresh && activeTab === 'fills' && trades.length > 0 && (
                 <div className="core__foot">

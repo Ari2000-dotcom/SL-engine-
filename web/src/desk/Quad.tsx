@@ -73,8 +73,8 @@ function Quadrant({ a, look, token, now, onAuthLost, onExpand, onOpen }: { a: Ac
               <tr>
                 <th>Contract</th>
                 <th className="r w-qty">Qty</th>
-                <th className="r w-qty">SL qty</th>
-                <th className="r w-px opt3">Trigger</th>
+                <th className="r w-qty head-check">SL qty</th>
+                <th className="r w-px opt3 head-check">Trigger</th>
                 <th className="c w-chk" title="A stop-loss order is placed">SL</th>
                 <th className="c w-chk" title="The exchange has accepted the stop-loss">Exch.</th>
                 <th className="c w-chk" title="Stop-loss quantity equals the position">Qty</th>

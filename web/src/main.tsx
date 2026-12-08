@@ -10,6 +10,8 @@ import './desk-theme.scss';
 import './simple.scss';
 import './desk.scss';
 import './flat.scss';
+import './broker.scss';
+import './workbench.scss';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

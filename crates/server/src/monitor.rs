@@ -5,7 +5,7 @@
 //! one hung or crashing account can never leave the dashboard silently showing old data.
 
 use crate::state::{AccountInfo, AppState, HealthStatus};
-use chrono::{Duration as ChronoDuration, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use sl_brokers::{BrokerAdapter, BrokerError, InstrumentKey};
 use sl_core::{Order, Snapshot, STALE_AFTER_SECS};
 use std::future::Future;
@@ -143,6 +143,30 @@ async fn apply_orders(state: &AppState, account_id: &str, orders: Vec<Order>) {
     inner.reevaluate(account_id, now);
     drop(inner);
     let _ = state.notify.send(());
+}
+
+/// Folds the orders already on screen into a freshly polled order book before it replaces them.
+///
+/// A poll reads the broker's book at `read_started` and lands a moment later; meanwhile the order
+/// websocket may have moved an order on (Angel), and the poll would put the older copy back, so the
+/// order flicked between states and jumped around the table. So: a copy that changed after the read
+/// began and is newer than the polled one is kept; an order the websocket added during the read is
+/// kept; and every order keeps the earliest time it was ever seen, so its place in the book never moves
+/// (Angel's book has no placement time, only the time of the last update).
+fn merge_polled_orders(polled: &mut Vec<Order>, current: &[Order], read_started: DateTime<Utc>) {
+    for cur in current {
+        match polled.iter_mut().find(|p| p.broker_order_id == cur.broker_order_id) {
+            Some(p) => {
+                let placed = p.order_ts.min(cur.order_ts);
+                if cur.updated_ts > p.updated_ts && cur.updated_ts >= read_started {
+                    *p = cur.clone();
+                }
+                p.order_ts = placed;
+            }
+            None if cur.updated_ts >= read_started => polled.push(cur.clone()),
+            None => {}
+        }
+    }
 }
 
 /// Keeps today's one-minute candles for every contract the account has touched, for the MTM chart.
@@ -287,6 +311,7 @@ async fn run_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn B
             }
         }
         let started = Instant::now();
+        let read_started = Utc::now();
         last_read = Some(started);
         let mut rate_limited = false;
         match limited(adapter.fetch_books()).await {
@@ -322,7 +347,7 @@ async fn run_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn B
                 let open: Vec<_> = books.positions.iter().filter(|p| p.net_qty != 0).collect();
                 let prices_total = open.len() as u32;
                 let prices_live = open.iter().filter(|p| p.ltp.is_some_and(|l| l.is_finite() && l > 0.0)).count() as u32;
-                let snap = Snapshot {
+                let mut snap = Snapshot {
                     account_id: info.account_id.clone(),
                     client_id: info.client_id.clone(),
                     broker: info.broker,
@@ -335,6 +360,9 @@ async fn run_account(state: Arc<AppState>, info: AccountInfo, adapter: Arc<dyn B
                 let mut inner = state.inner.write().await;
                 if ctl.stopped() || !inner.health.iter().any(|h| h.info.account_id == info.account_id) {
                     return;
+                }
+                if let Some(old) = inner.snapshots.get(&info.account_id) {
+                    merge_polled_orders(&mut snap.orders, &old.orders, read_started);
                 }
                 inner.snapshots.insert(info.account_id.clone(), snap);
                 if let Some(h) = inner.health.iter_mut().find(|h| h.info.account_id == info.account_id) {
@@ -441,4 +469,96 @@ pub fn spawn_ticker(state: Arc<AppState>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sl_core::*;
+
+    fn order(id: &str, state: OrderState, placed: DateTime<Utc>, updated: DateTime<Utc>) -> Order {
+        Order {
+            broker_order_id: id.into(),
+            exchange: Exchange::Nfo,
+            symbol: "NIFTY28NOV24000CE".into(),
+            side: Side::Sell,
+            kind: OrderKind::Market,
+            product: Product::Intraday,
+            qty: 75,
+            filled_qty: if state == OrderState::Complete { 75 } else { 0 },
+            pending_qty: if state == OrderState::Complete { 0 } else { 75 },
+            price: 0.0,
+            trigger_price: None,
+            state,
+            status_raw: "x".into(),
+            reject_reason: None,
+            order_ts: placed,
+            updated_ts: updated,
+        }
+    }
+
+    #[test]
+    fn poll_does_not_undo_a_newer_websocket_update() {
+        let t0 = Utc::now() - ChronoDuration::seconds(30);
+        let read_started = t0 + ChronoDuration::seconds(20);
+        // The websocket marked the order complete after the poll began reading; the poll still saw it open.
+        let current = vec![order("1", OrderState::Complete, t0, read_started + ChronoDuration::seconds(1))];
+        let mut polled = vec![order("1", OrderState::Open, t0, t0 + ChronoDuration::seconds(5))];
+        merge_polled_orders(&mut polled, &current, read_started);
+        assert_eq!(polled[0].state, OrderState::Complete);
+    }
+
+    #[test]
+    fn poll_wins_when_it_is_newer() {
+        let t0 = Utc::now() - ChronoDuration::seconds(30);
+        let read_started = t0 + ChronoDuration::seconds(20);
+        let current = vec![order("1", OrderState::Open, t0, t0 + ChronoDuration::seconds(2))];
+        let mut polled = vec![order("1", OrderState::Complete, t0, t0 + ChronoDuration::seconds(10))];
+        merge_polled_orders(&mut polled, &current, read_started);
+        assert_eq!(polled[0].state, OrderState::Complete);
+    }
+
+    #[test]
+    fn placement_time_never_moves_later() {
+        // Angel reports only the last update time, so a later poll gives a later "placed" time.
+        let t0 = Utc::now() - ChronoDuration::seconds(300);
+        let current = vec![order("1", OrderState::Open, t0, t0)];
+        let later = t0 + ChronoDuration::seconds(120);
+        let mut polled = vec![order("1", OrderState::Complete, later, later)];
+        merge_polled_orders(&mut polled, &current, Utc::now());
+        assert_eq!(polled[0].order_ts, t0);
+    }
+
+    #[test]
+    fn keeps_order_added_by_websocket_during_the_read_and_drops_old_ones() {
+        let t0 = Utc::now() - ChronoDuration::seconds(30);
+        let read_started = t0 + ChronoDuration::seconds(20);
+        let current = vec![
+            order("2", OrderState::Open, read_started + ChronoDuration::seconds(1), read_started + ChronoDuration::seconds(1)),
+            order("3", OrderState::Open, t0, t0),
+        ];
+        let mut polled = vec![order("1", OrderState::Open, t0, t0)];
+        merge_polled_orders(&mut polled, &current, read_started);
+        let ids: Vec<&str> = polled.iter().map(|o| o.broker_order_id.as_str()).collect();
+        assert_eq!(ids, ["1", "2"]);
+    }
+
+    #[test]
+    fn book_order_is_stable_when_an_order_updates() {
+        let t0 = Utc::now() - ChronoDuration::seconds(600);
+        let mut a = vec![
+            order("100", OrderState::Open, t0, t0),
+            order("101", OrderState::Open, t0 + ChronoDuration::seconds(60), t0 + ChronoDuration::seconds(60)),
+            order("99", OrderState::Open, t0, t0),
+        ];
+        crate::state::sort_orders(&mut a);
+        let before: Vec<String> = a.iter().map(|o| o.broker_order_id.clone()).collect();
+        // The oldest order fills now: its update time jumps, its place must not.
+        a.iter_mut().find(|o| o.broker_order_id == "99").unwrap().updated_ts = Utc::now();
+        a.reverse();
+        crate::state::sort_orders(&mut a);
+        let after: Vec<String> = a.iter().map(|o| o.broker_order_id.clone()).collect();
+        assert_eq!(before, ["101", "100", "99"]);
+        assert_eq!(before, after);
+    }
 }

@@ -807,6 +807,13 @@ main.content { padding: 5px 4px 5px 5px !important; gap: 5px !important; }
 .ob-grid td.ob-val { color: var(--text-1) !important; }
 .ob-grid td.ob-mkt { color: var(--c-buy) !important; font-weight: 600; font-size: 12px !important; }
 .ob-grid td.ob-zero { color: var(--text-3) !important; }
+// Market order: the MKT tag, then the price it executed at.
+.ob-mktpx { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+.ob-mktpx__tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; padding: 0 4px; border-radius: 3px;
+  border: 1px solid currentColor; line-height: 15px; }
+.ob-grid td.ob-mkt .ob-mktpx__px { color: var(--text-hi); font-weight: 600; font-size: 13px; }
+.ob-mktpx__wait { color: var(--text-3); }
+.ob-grid tbody tr.is-dead td.ob-mkt .ob-mktpx__px { color: var(--text-3); }
 .ob-grid tbody tr.is-dead td.ob-trig, .ob-grid tbody tr.is-dead td.ob-fill, .ob-grid tbody tr.is-dead td.ob-pend,
 .ob-grid tbody tr.is-dead td.ob-mkt, .ob-grid tbody tr.is-dead .ob-state--executed { color: var(--text-3) !important; }
 .ob-grid tbody tr.is-dead .ob-state--rejected { opacity: 0.85; }

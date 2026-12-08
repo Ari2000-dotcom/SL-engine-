@@ -6,7 +6,7 @@ import { useAlerts, useLive, useNow, useStayAwake } from './hooks';
 import { Accounts } from './pages/Accounts';
 import { Login } from './pages/Login';
 import { Risk } from './pages/Risk';
-import { SCREENS, Sidebar, StatusBar, TopBar, useRail, type Alert, type Screen } from './desk/Frame';
+import { Sidebar, StatusBar, TopBar, useRail, type Alert, type Screen } from './desk/Frame';
 import { Positions } from './desk/Positions';
 import { Quad } from './desk/Quad';
 import { MtmChart } from './desk/MtmChart';
@@ -137,7 +137,7 @@ function Console({ session, onLogout, onRenewed, dark, toggleDark }: { session: 
     }),
     [accounts, legProblems, now],
   );
-  const meta = SCREENS.find((s) => s.id === screen)!;
+  const openScreen = (s: Screen) => go(s, s === 'positions' ? account : undefined);
   const selLeg = selected ? state?.legs.find((l) => l.leg_key === selected.leg_key) ?? selected : undefined;
   const selInc = selected
     ? state?.incidents.filter((i) => i.leg_key === selected.leg_key).sort((a, b) => Number(!a.resolved_at) - Number(!b.resolved_at) || b.id - a.id)[0]
@@ -145,10 +145,10 @@ function Console({ session, onLogout, onRenewed, dark, toggleDark }: { session: 
 
   return (
     <div className={`desk${railOpen ? '' : ' desk--rail-closed'}`} onClick={unlock}>
-      <Sidebar screen={screen} onScreen={(s) => go(s, s === 'positions' ? account : undefined)} open={railOpen} onToggle={toggleRail} admin={admin} username={session.user.username} badges={badges} onLogout={onLogout} summary={summary} />
+      <Sidebar screen={screen} onScreen={openScreen} open={railOpen} onToggle={toggleRail} admin={admin} username={session.user.username} badges={badges} onLogout={onLogout} summary={summary} />
       <div className="desk__main">
-        <TopBar title={meta.label} hint={meta.hint} alerts={alerts} sound={sound} onSound={() => setSound((s) => !s)} dark={dark} onDark={toggleDark} />
-        <main className={`desk__page desk__page--${screen}`} ref={scrollArea}>
+        <TopBar screen={screen} onScreen={openScreen} admin={admin} alerts={alerts} sound={sound} onSound={() => setSound((s) => !s)} dark={dark} onDark={toggleDark} />
+        <main className={`desk__page desk__page--${screen}`} ref={scrollArea} aria-labelledby="desk-screen">
           {link === 'down' && <div className="notice notice--warn" role="status">{state ? 'Connection to the desk server dropped. Showing the last known state while it reconnects.' : 'Connecting to the desk server…'}</div>}
           {error && <div className="notice notice--bad" role="alert">{error}</div>}
           {!state ? (

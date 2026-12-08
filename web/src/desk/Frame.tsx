@@ -96,6 +96,7 @@ export function Sidebar({ screen, onScreen, open, onToggle, admin, username, bad
               key={s.id}
               type="button"
               className="rail__item"
+              aria-label={s.label}
               aria-current={screen === s.id ? 'page' : undefined}
               onClick={() => onScreen(s.id)}
               title={open ? s.hint : `${s.label}: ${s.hint}`}
@@ -160,8 +161,9 @@ export interface Alert {
 }
 
 interface TopBarProps {
-  title: string;
-  hint: string;
+  screen: Screen;
+  onScreen: (s: Screen) => void;
+  admin: boolean;
   alerts: Alert[];
   sound: boolean;
   onSound: () => void;
@@ -169,7 +171,7 @@ interface TopBarProps {
   onDark: () => void;
 }
 
-export function TopBar({ title, hint, alerts, sound, onSound, dark, onDark }: TopBarProps) {
+export function TopBar({ screen, onScreen, admin, alerts, sound, onSound, dark, onDark }: TopBarProps) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -189,10 +191,15 @@ export function TopBar({ title, hint, alerts, sound, onSound, dark, onDark }: To
 
   return (
     <header className="top">
-      <div className="top__title">
-        <h1>{title}</h1>
-        <span>{hint}</span>
-      </div>
+      <h1 id="desk-screen" className="sr-only">{SCREENS.find((item) => item.id === screen)?.label}</h1>
+      <nav className="workspace-tabs" aria-label="Workspace">
+        {SCREENS.filter((item) => admin || !item.adminOnly).map(({ id, label, hint, icon: Icon }) => (
+          <button key={id} type="button" className="workspace-tab" aria-current={screen === id ? 'page' : undefined} title={hint} onClick={() => onScreen(id)}>
+            <Icon size={16} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </nav>
       <div className="top__right">
         <div className="top__alerts" ref={box}>
           <button type="button" className={`iconbtn${alerts.length ? ' has-alerts' : ''}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={`${alerts.length} alerts`} title="Alerts">
@@ -277,15 +284,15 @@ export function StatusBar({ link, bad, warn, live, total, mtm, onProblems, onAcc
         <WarningAlt size={14} aria-hidden="true" />
         <span className="num">{warn}</span>
       </button>
-      <button type="button" className="sbar__item" onClick={onAccounts} title="Accounts signed in and reporting">
+      <button type="button" className="sbar__item sbar__accounts" onClick={onAccounts} title="Accounts signed in and reporting">
         <UserMultiple size={14} aria-hidden="true" />
         <span className="num">{live}/{total}</span> live
       </button>
       <span className="sbar__spacer" />
-      <button type="button" className="sbar__item" onClick={onMtm} title="Day MTM across all accounts">
+      <button type="button" className="sbar__item sbar__mtm" onClick={onMtm} title="Day MTM across all accounts">
         MTM <span className="num">{mtm == null ? '–' : `${mtm < 0 ? '−' : '+'}₹${Math.abs(mtm).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}</span>
       </button>
-      <span className="sbar__item" title="NSE trades 09:15 to 15:30 IST">
+      <span className="sbar__item sbar__market" title="NSE trades 09:15 to 15:30 IST">
         <i className={`sbar__mkt${clock.open ? ' is-open' : ''}`} aria-hidden="true" />
         {clock.open ? 'Market open' : 'Market closed'}
       </span>

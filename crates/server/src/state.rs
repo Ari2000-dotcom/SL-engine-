@@ -297,6 +297,17 @@ pub struct PositionRow {
 }
 
 const MAX_BOOK_ROWS: usize = 300;
+
+/// Newest-placed first, by the time an order was placed (which never changes), then by order number
+/// for orders placed in the same second. Sorting by last update made every status change move a row.
+pub(crate) fn sort_orders(orders: &mut [Order]) {
+    orders.sort_by(|a, b| b.order_ts.cmp(&a.order_ts).then_with(|| order_no(&b.broker_order_id).cmp(&order_no(&a.broker_order_id))));
+}
+
+/// Broker order numbers are digits that grow through the day; compare by length first so "99" < "100".
+fn order_no(id: &str) -> (usize, &str) {
+    (id.len(), id)
+}
 pub const MAX_PAGE: usize = 500;
 
 #[derive(Debug, Serialize)]
@@ -451,7 +462,7 @@ impl Inner {
         let mut legs = self.legs.get(account_id).cloned().unwrap_or_default();
         legs.sort_by(|a, b| sev_rank(a).cmp(&sev_rank(b)).then(a.symbol.cmp(&b.symbol)));
         let (mut orders, mut trades) = snap.map(|s| (s.orders.clone(), s.trades.clone())).unwrap_or_default();
-        orders.sort_by(|a, b| b.updated_ts.cmp(&a.updated_ts));
+        sort_orders(&mut orders);
         orders.truncate(MAX_BOOK_ROWS);
         trades.sort_by(|a, b| b.fill_ts.cmp(&a.fill_ts));
         trades.truncate(MAX_BOOK_ROWS);

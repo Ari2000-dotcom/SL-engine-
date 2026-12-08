@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import * as DM from '@radix-ui/react-dropdown-menu';
-import { Checkmark, ChevronDown, Search } from './ico';
+import { Checkmark, ChevronDown, Search, WarningAlt } from './ico';
 import { BROKER_NAME, fmtPnl } from '../format';
 import type { Lookups } from '../components/tables';
 import type { Account } from '../types';
@@ -8,6 +8,18 @@ import { accountIssue } from './plain';
 
 const tone = (a: Account, issues: number, now: number) =>
   a.status === 'FAILED' || accountIssue(a, now)?.includes('stopped') ? 'bad' : issues > 0 ? 'warn' : a.status === 'OK' ? 'ok' : 'wait';
+
+const initials = (name: string) => {
+  const w = name.trim().split(/\s+/).filter(Boolean);
+  return (w.length > 1 ? w[0][0] + w[1][0] : name.slice(0, 2)).toUpperCase();
+};
+
+// Broker, then the account's own label when it says something the broker name does not.
+const subLine = (a: Account) => {
+  const broker = BROKER_NAME[a.broker];
+  const label = a.label && a.label !== broker ? a.label : a.account_id;
+  return `${broker} · ${label}`;
+};
 
 /**
  * Which account the books show: one button with the account's state, opening a searchable list of
@@ -33,7 +45,6 @@ export function AccountPicker({ accounts, current, onPick, look, issues, now }: 
             <i className={`dot dot--${tone(acc, n, now)}`} aria-hidden="true" />
             <span className="picker__name">{look.clientName(acc.client_id)}</span>
             <span className="picker__broker">{BROKER_NAME[acc.broker]}</span>
-            {acc.mtm != null && <span className={`picker__mtm num ${acc.mtm >= 0 ? 'is-up' : 'is-down'}`}>{fmtPnl(acc.mtm)}</span>}
             {n > 0 && <b className="picker__n">{n}</b>}
             <ChevronDown size={14} aria-hidden="true" className="picker__caret" />
           </button>
@@ -64,14 +75,14 @@ export function AccountPicker({ accounts, current, onPick, look, issues, now }: 
             {list.map((a) => {
               const k = issues.get(a.account_id) ?? 0;
               return (
-                <DM.Item key={a.account_id} className="pmenu__item" onSelect={() => onPick(a.account_id)}>
-                  <i className={`dot dot--${tone(a, k, now)}`} aria-hidden="true" />
+                <DM.Item key={a.account_id} className={`pmenu__item${a.account_id === acc.account_id ? ' is-current' : ''}`} onSelect={() => onPick(a.account_id)}>
+                  <span className={`pmenu__av pmenu__av--${tone(a, k, now)}`} aria-hidden="true">{initials(look.clientName(a.client_id))}</span>
                   <span className="pmenu__who">
                     <b>{look.clientName(a.client_id)}</b>
-                    <small>{BROKER_NAME[a.broker]} · {a.label || a.account_id}</small>
+                    <small>{subLine(a)}</small>
                   </span>
                   <span className={`pmenu__mtm num ${a.mtm == null ? '' : a.mtm >= 0 ? 'is-up' : 'is-down'}`}>{a.mtm == null ? '–' : fmtPnl(a.mtm)}</span>
-                  <span className="pmenu__n">{k > 0 ? <b>{k}</b> : null}</span>
+                  <span className="pmenu__n">{k > 0 ? <b title={`${k} stop-loss problem${k === 1 ? '' : 's'}`}><WarningAlt size={11} aria-hidden="true" />{k}</b> : null}</span>
                   <span className="pmenu__tick">{a.account_id === acc.account_id && <Checkmark size={14} aria-hidden="true" />}</span>
                 </DM.Item>
               );
